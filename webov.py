@@ -118,7 +118,35 @@ def _frame(hw):
     dl, dt = pt.x - wr.left, pt.y - wr.top
     dr = (wr.right - wr.left) - cr.right - dl
     db = (wr.bottom - wr.top) - cr.bottom - dt
+    # Edge малює свій заголовок («— □ ✕») ВСЕРЕДИНІ клієнтської області, тож GetClientRect
+    # казав «рамки 0». Через це смуга заголовка потрапляла у видиму картку, і натискання на її ✕
+    # закривало сам Edge -> наступний Ctrl+V показував запасне вікно. Висоту заголовка міряємо
+    # тим, що Edge відповідає на WM_NCHITTEST, і ховаємо його за межами видимої області.
+    dt = max(dt, _caption(hw, wr))
     return max(0, dl), max(0, dt), max(0, dr), max(0, db)
+
+
+def _caption(hw, wr):
+    """Висота смуги заголовка Edge над сторінкою (px). Кешується на вікно."""
+    c = _st.get("cap")
+    if c and c[0] == hw:
+        return c[1]
+    u = user32
+    u.SendMessageTimeoutW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t,
+                                      ctypes.c_uint, ctypes.c_uint, ctypes.POINTER(ctypes.c_size_t)]
+    u.SendMessageTimeoutW.restype = ctypes.c_ssize_t
+    x = (wr.left + wr.right) // 2
+    res = ctypes.c_size_t()
+    for y in range(0, 120):
+        lp = (((wr.top + y) & 0xFFFF) << 16) | (x & 0xFFFF)
+        if not u.SendMessageTimeoutW(ctypes.c_void_p(hw), 0x0084, 0, lp, 0x0002, 200, ctypes.byref(res)):
+            return 0                                 # Edge не відповідає — спробуємо наступного разу
+        if res.value == 1:                           # HTCLIENT: тут починається сторінка
+            _st["cap"] = (hw, y)
+            if y:
+                dc_core.dlog(f"webov: Edge caption {y}px hidden")
+            return y
+    return 0
 
 
 def prelaunch(watcher):

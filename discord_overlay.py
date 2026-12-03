@@ -1701,21 +1701,12 @@ class Watcher:
         лише після ще одного ручного перезапуску."""
         try:
             import update
-            if not os.path.exists(update.MARKER):
-                return                       # копія автора (без .autoupdate) — нічого не робимо
             n = update.auto() or 0
         except Exception as e:
             dc_core.dlog("self-heal update failed: " + repr(e))
-            n = 0
-        # навіть якщо ми самі нічого не скачали: лаунчер у .exe міг записати нові файли вже ПІСЛЯ
-        # того, як програма їх завантажила — тоді працював старий код (так 3.5.11 не діяв після
-        # оновлення). Тож завжди порівнюємо версію на диску з тією, що працює — і ще раз за 20 с.
-        if not self._heal_check(n):
-            time.sleep(20)
-            self._heal_check(n)
-
-    def _heal_check(self, n):
-        """True — версія на диску інша і перезапуск заплановано (або вирішено не перезапускати)."""
+            return
+        if not n:
+            return
         try:
             import changelog
             import re
@@ -1725,30 +1716,24 @@ class Watcher:
             if m and m.group(1) != changelog.VERSION:
                 # ЗАПОБІЖНИК від вічного перезапуску: лаунчер у exe на старті бере файли з кешу
                 # GitHub (до ~5 хв після пушу там стара версія) і перезаписує щойно скачане — тоді
-                # кожен запуск знову «бачив нову версію» і перезапускався по колу. Тому ліміт на
-                # версію за 15 хв; далі просто працюємо до наступного старту.
+                # кожен запуск знову «бачив нову версію» і перезапускався по колу. Тепер — не
+                # частіше ОДНОГО разу на версію за 15 хв; далі просто працюємо до наступного старту.
                 mark = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".heal_restart")
-                # до ДВОХ перезапусків на версію (лаунчер інколи переписує файли вже після старту,
-                # і одного перезапуску не вистачало — працював старий код); більше — це вже петля
-                cnt = 0
                 try:
                     with open(mark, encoding="utf-8") as f:
-                        parts = f.read().strip().split("|")
-                    if parts[0] == m.group(1) and time.time() - float(parts[1]) < 15 * 60:
-                        cnt = int(parts[2]) if len(parts) > 2 else 1
-                except (OSError, ValueError, IndexError):
-                    cnt = 0
-                if cnt >= 2:
-                    dc_core.dlog(f"self-heal: {changelog.VERSION} -> {m.group(1)} already restarted {cnt}x; no loop")
-                    return True
+                        prev_v, prev_t = f.read().strip().split("|")
+                    recent = prev_v == m.group(1) and time.time() - float(prev_t) < 15 * 60
+                except (OSError, ValueError):
+                    recent = False
+                if recent:
+                    dc_core.dlog(f"self-heal: {changelog.VERSION} -> {m.group(1)} already restarted once; no loop")
+                    return
                 with open(mark, "w", encoding="utf-8") as f:
-                    f.write(f"{m.group(1)}|{time.time():.0f}|{cnt + 1}")
+                    f.write(f"{m.group(1)}|{time.time():.0f}")
                 dc_core.dlog(f"self-heal: {n} files, {changelog.VERSION} -> {m.group(1)}; restart when idle")
                 self._heal_restart = time.monotonic()
-                return True
         except Exception as e:
             dc_core.dlog("self-heal version check failed: " + repr(e))
-        return False
 
     def _heal_watch(self, tries=0):
         """Головний потік: чекаємо прапорець від _self_heal і перезапускаємось, коли вільно."""

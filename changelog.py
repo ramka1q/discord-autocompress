@@ -10,11 +10,17 @@ changelog.py — версія програми та список змін по �
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.5.13", "date": "2026-12-03 21:30", "items": [
+        {"icon": "🛠", "tab": None,
+         "uk": ("Вікно стиснення в темі Moon більше не «ламається» після закриття", "Над карткою було видно смугу заголовка Edge з власною кнопкою ✕. Натискання на неї закривало Edge, і наступний Ctrl+V показував запасне вікно замість звичайного. Тепер ця смуга схована, і вікно щоразу відкривається в дизайні Moon."),
+         "ru": ("Окно сжатия в теме Moon больше не «ломается» после закрытия", "Над карточкой была видна полоса заголовка Edge со своей кнопкой ✕. Нажатие на неё закрывало Edge, и следующий Ctrl+V показывал запасное окно вместо обычного. Теперь эта полоса скрыта, и окно каждый раз открывается в дизайне Moon."),
+         "en": ("The Moon compress window no longer breaks after closing", "An Edge title bar with its own ✕ showed above the card. Clicking it closed Edge, so the next Ctrl+V showed the fallback window instead of the normal one. That bar is now hidden, and the window opens in the Moon design every time.")},
+    ]},
     {"v": "3.5.12", "date": "2026-12-03 21:23", "items": [
         {"icon": "🛠", "tab": None,
-         "uk": ("Оновлення справді вмикається одразу", "Після оновлення програма інколи продовжувала працювати на старому коді, поки її не перезапустиш вручну. Тепер вона це помічає і сама перезапускається в нову версію. А після закриття вікна стиснення нове готується одразу, без паузи."),
-         "ru": ("Обновление действительно включается сразу", "После обновления программа иногда продолжала работать на старом коде, пока её не перезапустишь вручную. Теперь она это замечает и сама перезапускается в новую версию. А после закрытия окна сжатия новое готовится сразу, без паузы."),
-         "en": ("Updates really take effect right away", "After an update the app sometimes kept running the old code until you restarted it by hand. It now notices that and restarts into the new version itself. And after the compress window closes, a new one is prepared at once, with no pause.")},
+         "uk": ("Нове вікно стиснення готується одразу", "Після закриття вікна стиснення нове тепер готується одразу, без паузи."),
+         "ru": ("Новое окно сжатия готовится сразу", "После закрытия окна сжатия новое теперь готовится сразу, без паузы."),
+         "en": ("A new compress window is prepared right away", "After the compress window closes, a new one is now prepared at once, with no pause.")},
     ]},
     {"v": "3.5.11", "date": "2026-12-03 21:19", "items": [
         {"icon": "🛠", "tab": None,
