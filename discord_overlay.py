@@ -432,6 +432,17 @@ class Overlay(tk.Toplevel):
             return
         self.after(100, self._await_web)
 
+    def _web_failed(self):
+        """Веб-сторінка не відповіла — показуємо це ж вікно звичайним Tk (вміст уже намальований)."""
+        self._mirror = None
+        if self._closed:
+            return
+        try:
+            self.geometry(f"{self.W}x{self.H}+{self._x}+{self._y + 18}")
+        except tk.TclError:
+            return
+        self._intro()
+
     def _intro(self):
         """Поява: легкий виїзд знизу + проявлення."""
         try:
@@ -2117,7 +2128,11 @@ class Watcher:
                     # _handle_hit покаже його або замінить новим (раніше Ctrl+V тоді просто ігнорувався)
                     ov_ok = not self.overlay_open or getattr(self, "_ov", None) is not None
                     if now >= self._cooldown_until and ov_ok:
+                        t0 = time.perf_counter()
                         hit = self._should_intercept()
+                        dt = time.perf_counter() - t0
+                        if dt > 0.15:     # Windows чекає хук лише ~0.3 с, далі пропускає клавішу без нас
+                            dc_core.dlog(f"hook slow: {dt * 1000:.0f} ms hit={hit[4] if hit else None}")
                         if hit:
                             self._cooldown_until = now + 1500
                             self.q.put(hit)

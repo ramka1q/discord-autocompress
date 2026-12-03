@@ -299,10 +299,13 @@ class Mirror:
                 sc["seq"] = self.seq
                 self.b.emit("ov", scene=sc)
                 self.last_emit = now
-            # показуємо ЛИШЕ коли сторінка вже намалювала цей екран (вона відповідає «готово»),
-            # або через 1.5 с, якщо відповіді чомусь нема
-            ready = self.first_seq is not None and (
-                getattr(self.b, "ov_ack", 0) >= self.first_seq or time.monotonic() - self.first_t > 1.5)
+            # показуємо ЛИШЕ коли сторінка вже намалювала цей екран (вона відповідає «готово»).
+            # Раніше через 1.5 с без відповіді вікно показувалось усе одно; якщо сторінка в Edge
+            # заснула/зависла, у ньому лишалась стара порожня картинка — вікно «не з'являлось».
+            # Тепер: 2.5 с без відповіді -> звичайне вікно, а зависле веб-вікно перезапускаємо.
+            ready = self.first_seq is not None and getattr(self.b, "ov_ack", 0) >= self.first_seq
+            if not ready and not self.shown and self.first_seq is not None and now - self.first_t > 2.5:
+                return self._fail()
             vis = getattr(ov, "_visible", True)       # Discord згорнули / перейшли в інше вікно
             if vis and ready and (not self.shown or sc["H"] != getattr(self, "_h", None)):
                 self._h = sc["H"]
@@ -313,6 +316,29 @@ class Mirror:
         except Exception as e:
             dc_core.dlog("webov tick fail " + repr(e))
         ov.after(33, self.tick)
+
+    def _fail(self):
+        """Сторінка не відповідає: віддаємо екран звичайному Tk-вікну і перезапускаємо веб-вікно."""
+        dc_core.dlog("webov: page did not answer in 2.5 s -> Tk overlay, relaunch web window")
+        if getattr(self.b, "overlay", None) is self:
+            self.b.overlay = None
+        hide()
+        self.shown = False
+        h = _st.get("hwnd")
+        if h:
+            user32.PostMessageW(ctypes.c_void_p(h), 0x0010, 0, 0)       # WM_CLOSE
+        _st["hwnd"] = None
+        p = _st.get("proc")
+        if p is not None and p.poll() is None:
+            try:
+                p.kill()
+            except OSError:
+                pass
+        _st["proc"], _st["launched"] = None, 0.0     # сторож (кожні 10 с) запустить свіже
+        try:
+            self.ov._web_failed()
+        except Exception as e:
+            dc_core.dlog("webov fallback fail " + repr(e))
 
     def show(self):
         ov = self.ov
