@@ -158,10 +158,28 @@ def foreground_title() -> tuple:
     return hwnd, buf.value
 
 
+_CLIP_CACHE = {"seq": None, "files": []}
+
+
 def clipboard_files() -> list:
+    """Файли з буфера обміну. Раніше, якщо буфер саме тримала інша програма (Discord читає його
+    при фокусі, Провідник, історія Win+V), OpenClipboard не вдавався і ми бачили «порожньо» —
+    вікно стиснення інколи просто не з'являлось. Тепер кілька коротких спроб, а як не вийшло —
+    останній прочитаний список для того самого вмісту буфера (номер послідовності не змінився)."""
+    try:
+        seq = user32.GetClipboardSequenceNumber()
+    except Exception:
+        seq = None
+    for i in range(12):                     # до ~120 мс (хук клавіатури має вкластися в ~300 мс)
+        if user32.OpenClipboard(None):
+            break
+        time.sleep(0.01)
+    else:
+        if seq is not None and seq == _CLIP_CACHE["seq"]:
+            return list(_CLIP_CACHE["files"])
+        dc_core.dlog("clipboard busy -> no files")
+        return []
     files = []
-    if not user32.OpenClipboard(None):
-        return files
     try:
         h = user32.GetClipboardData(CF_HDROP)
         if h:
@@ -173,6 +191,7 @@ def clipboard_files() -> list:
                 files.append(b.value)
     finally:
         user32.CloseClipboard()
+    _CLIP_CACHE["seq"], _CLIP_CACHE["files"] = seq, list(files)
     return files
 
 
@@ -1584,7 +1603,7 @@ class ShrinkPill(tk.Toplevel):
             pass
         if not self.watcher.overlay_open:
             self.watcher.overlay_open = True
-            Overlay(self.watcher.root, self.path, self.size / 1024 / 1024, self.cfg,
+            self.watcher._ov = Overlay(self.watcher.root, self.path, self.size / 1024 / 1024, self.cfg,
                     self.discord_hwnd, on_close=self.watcher._closed, watcher=self.watcher, kind="shrink")
 
     def _close(self):
@@ -1648,6 +1667,9 @@ class Watcher:
         self.settings_win = None
         self.last_seq_self = 0
         self._cooldown_until = 0
+        self._clip_info = {}
+        self._ov = None
+        threading.Thread(target=self._clip_watch, daemon=True).start()
         threading.Thread(target=self._hook_thread, daemon=True).start()
         self.root.after(120, self._poll_queue)
         self._start_tray()
@@ -2008,6 +2030,44 @@ class Watcher:
         # ми самі поклали файл — стартуємо коротку «паузу», щоб не зреагувати на свою ж вставку
         self._cooldown_until = kernel32.GetTickCount() + 1500
 
+    # ---- буфер обміну аналізуємо ЗАЗДАЛЕГІДЬ, у фоні ----
+    @staticmethod
+    def _scan_files(files):
+        out = []
+        for p in files:
+            try:
+                if not os.path.isfile(p):
+                    continue
+                out.append((p, os.path.getsize(p), media.kind_of(p)))
+            except OSError:
+                continue
+        return out
+
+    def _clip_watch(self):
+        """Фоновий потік: щойно буфер змінився — читаємо файли і їхні розміри. Хук клавіатури
+        потім лише бере готове. Раніше все це робилось ПРЯМО в хуку: якщо диск «спав» або буфер
+        був зайнятий, хук не встигав (Windows дає ~300 мс), Ctrl+V проходив у Discord без вікна,
+        а після кількох таких разів Windows мовчки знімала хук зовсім — до перезапуску програми."""
+        while True:
+            try:
+                seq = user32.GetClipboardSequenceNumber()
+                if seq != self._clip_info.get("seq"):
+                    files = clipboard_files()
+                    if user32.GetClipboardSequenceNumber() == seq:
+                        self._clip_info = {"seq": seq, "entries": self._scan_files(files)}
+            except Exception as e:
+                dc_core.dlog("clip watch fail " + repr(e))
+            time.sleep(0.15)
+
+    def _clip_entries(self):
+        info = self._clip_info
+        try:
+            if info.get("seq") == user32.GetClipboardSequenceNumber():
+                return list(info["entries"])
+        except Exception:
+            pass
+        return self._scan_files(clipboard_files())     # щойно скопіювали — рахуємо тут
+
     # ---- перевірка: чи треба перехопити цю вставку ----
     def _should_intercept(self):
         hwnd, title = foreground_title()
@@ -2017,25 +2077,18 @@ class Watcher:
         enabled = {"video": self.cfg.get("compress_video", True),
                    "image": self.cfg.get("compress_images", True),
                    "audio": self.cfg.get("compress_audio", True)}
-        files = clipboard_files()
-        vids = [p for p in files if os.path.isfile(p) and media.kind_of(p) == "video"]
+        entries = self._clip_entries()
+        vids = [(p, s) for p, s, k in entries if k == "video"]
         if vids:
-            dc_core.dlog("paste@discord vids=" + str([(os.path.basename(v),
-                         round(os.path.getsize(v) / 1048576, 2)) for v in vids])
+            dc_core.dlog("paste@discord vids=" + str([(os.path.basename(v), round(s / 1048576, 2))
+                                                     for v, s in vids])
                          + f" limit={self.cfg['target_mb']}MB offer_shrink={self.cfg.get('offer_shrink', True)}")
         small_hit = None
-        for path in files:
-            if not os.path.isfile(path):
-                continue
+        for path, size, kind in entries:
             # раніше пропускали наші «_discord_» файли; тепер їх ТЕЖ беремо
             # (щоб можна було стиснути дрібніше вже стиснуте). Від само-циклу боронить
             # cooldown + ігнор ін'єктованого Ctrl+V (наша авто-вставка не тригерить хук).
-            kind = media.kind_of(path)
             if not kind or not enabled.get(kind):
-                continue
-            try:
-                size = os.path.getsize(path)
-            except OSError:
                 continue
             if size > limit:
                 return (hwnd, path, size, kind, "big")          # завелике -> перехопити й стиснути
@@ -2060,7 +2113,10 @@ class Watcher:
                 if (kb.vkCode == VK_V and not (kb.flags & LLKHF_INJECTED)
                         and (user32.GetAsyncKeyState(VK_CONTROL) & 0x8000)):
                     now = kernel32.GetTickCount()
-                    if now >= self._cooldown_until and not self.overlay_open:
+                    # вікно стиснення вже відкрите (сховане / «Готово») — теж перехоплюємо:
+                    # _handle_hit покаже його або замінить новим (раніше Ctrl+V тоді просто ігнорувався)
+                    ov_ok = not self.overlay_open or getattr(self, "_ov", None) is not None
+                    if now >= self._cooldown_until and ov_ok:
                         hit = self._should_intercept()
                         if hit:
                             self._cooldown_until = now + 1500
@@ -2077,30 +2133,94 @@ class Watcher:
         self._proc = LowLevelKeyboardProc(self._ll_proc)
         self._hook = user32.SetWindowsHookExW(
             WH_KEYBOARD_LL, self._proc, kernel32.GetModuleHandleW(None), 0)
+        # Windows мовчки знімає хук, якщо він колись не встиг відповісти (сон ПК, важке
+        # навантаження). Тоді Ctrl+V переставав працювати до перезапуску — тож раз на хвилину
+        # ставимо хук заново (це дешево).
+        user32.SetTimer.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint, ctypes.c_void_p]
+        user32.SetTimer(None, 0, 60000, None)
+        user32.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
+        WM_TIMER = 0x0113
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
+            if msg.message == WM_TIMER and not msg.hWnd:
+                try:
+                    new = user32.SetWindowsHookExW(
+                        WH_KEYBOARD_LL, self._proc, kernel32.GetModuleHandleW(None), 0)
+                    if new:
+                        old, self._hook = self._hook, new
+                        if old:
+                            user32.UnhookWindowsHookEx(old)
+                except Exception as e:
+                    dc_core.dlog("hook refresh fail " + repr(e))
+                continue
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
 
     # ---- черга подій -> головний потік Tk ----
     def _poll_queue(self):
-        while True:
-            try:
-                hwnd, path, size, kind, mode = self.q.get_nowait()
-            except queue.Empty:
-                break
-            if mode == "gallery":
-                self.open_gallery(hwnd)
-            elif mode == "small":
-                self._show_pill(hwnd, path, size)           # ненав'язливий значок-пропозиція
-            elif not self.overlay_open:
-                self.overlay_open = True
-                Overlay(self.root, path, size / 1024 / 1024, self.cfg, hwnd,
-                        on_close=self._closed, watcher=self, kind=kind)
-        self.root.after(120, self._poll_queue)
+        try:
+            self._check_stale_overlay()
+            while True:
+                try:
+                    hwnd, path, size, kind, mode = self.q.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    self._handle_hit(hwnd, path, size, kind, mode)
+                except Exception as e:
+                    # раніше будь-яка помилка тут зупиняла цикл НАЗАВЖДИ (after нижче не викликався)
+                    # і/або лишала overlay_open=True -> вікно стиснення більше не з'являлось до перезапуску
+                    import traceback
+                    dc_core.dlog("open overlay FAILED: " + repr(e) + "\n" + traceback.format_exc())
+                    self.overlay_open = False
+                    self._ov = None
+        finally:
+            self.root.after(120, self._poll_queue)
+
+    def _handle_hit(self, hwnd, path, size, kind, mode):
+        if mode == "gallery":
+            self.open_gallery(hwnd)
+            return
+        if mode == "small":
+            if not self.overlay_open:
+                self._show_pill(hwnd, path, size)       # ненав'язливий значок-пропозиція
+            return
+        ov = getattr(self, "_ov", None)
+        if self.overlay_open and ov is None:
+            return                         # відкритий редактор з «Моїх монтажів» — не заважаємо
+        if self.overlay_open and ov is not None and not ov._closed:
+            busy = ov._screen not in ("done", "done_split", "error", "offer") or getattr(ov, "_suspend_vis", False)
+            if busy:
+                # уже стискаємо — просто показуємо те вікно (раніше Ctrl+V тоді нічого не робив)
+                dc_core.dlog("paste while compressing -> show current overlay")
+                ov._visible = False      # найближчий _visibility_tick (≤0.3 с) покаже його знову
+                return
+            dc_core.dlog("paste replaces previous overlay (screen=%s)" % ov._screen)
+            ov.on_close = None             # старе вікно закриваємо без скидання прапорця
+            ov._close()
+        self.overlay_open = True
+        dc_core.dlog(f"overlay OPEN {os.path.basename(path)} {size / 1048576:.1f}MB kind={kind}")
+        self._ov = Overlay(self.root, path, size / 1024 / 1024, self.cfg, hwnd,
+                           on_close=self._closed, watcher=self, kind=kind)
+
+    def _check_stale_overlay(self):
+        """overlay_open=True, а вікна вже немає (знищене без on_close) -> скидаємо, інакше
+        наступні Ctrl+V ігнорувались би до перезапуску програми."""
+        ov = getattr(self, "_ov", None)
+        if not self.overlay_open or ov is None:      # без _ov — це редактор з «Моїх монтажів»
+            return
+        try:
+            gone = ov._closed or not ov.winfo_exists()
+        except Exception:
+            gone = True
+        if gone:
+            dc_core.dlog("stale overlay_open flag -> reset")
+            self.overlay_open = False
+            self._ov = None
 
     def _closed(self):
         self.overlay_open = False
+        self._ov = None
         self.root.after(1500, self._prelaunch_overlay)     # якщо веб-вікно закрили — підготувати знову
 
     def _show_pill(self, hwnd, path, size):

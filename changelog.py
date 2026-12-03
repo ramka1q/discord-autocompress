@@ -10,6 +10,12 @@ changelog.py — версія програми та список змін по �
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.5.9", "date": "2026-12-03 21:10", "items": [
+        {"icon": "🛠", "tab": None,
+         "uk": ("Вікно стиснення з'являється завжди", "Інколи після Ctrl+V великого файлу вікно не з'являлось: буфер обміну саме був зайнятий, диск «спав», або Windows вимикала перехоплення клавіш. Тепер файли з буфера перевіряються заздалегідь у фоні, перехоплення щохвилини відновлюється, а Ctrl+V при вже відкритому вікні показує його або відкриває нове."),
+         "ru": ("Окно сжатия появляется всегда", "Иногда после Ctrl+V большого файла окно не появлялось: буфер обмена был занят, диск «спал», или Windows отключала перехват клавиш. Теперь файлы из буфера проверяются заранее в фоне, перехват каждую минуту восстанавливается, а Ctrl+V при уже открытом окне показывает его или открывает новое."),
+         "en": ("The compress window always shows up", "Sometimes Ctrl+V on a big file showed no window: the clipboard was busy, the disk was asleep, or Windows dropped the key hook. Clipboard files are now checked ahead of time in the background, the hook is restored every minute, and Ctrl+V with a window already open shows it or opens a new one.")},
+    ]},
     {"v": "3.5.8", "date": "2026-12-03 20:33", "items": [
         {"icon": "🛠", "tab": None,
          "uk": ("Оновлення з меню більше не падає", "Якщо якийсь файл програми був зайнятий (шрифт або антивірус), кнопка «Оновити» видавала помилку і нічого не оновлювала. Тепер зайнятий файл замінюється в обхід, а решта оновлюється в будь-якому разі."),
