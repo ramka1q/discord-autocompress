@@ -15,6 +15,7 @@ from ctypes import wintypes
 import json
 import os
 import subprocess
+import threading
 import time
 
 import dc_core
@@ -157,9 +158,44 @@ def prelaunch(watcher):
     exe = webui.edge_path()
     if not exe:
         return False
+    _st["watcher"] = watcher
+    if _st.get("migrating"):
+        return True          # саме перезапускаємо Edge з правильним прапорцем
+    h = _find()
+    if h and _old_mode(h) and _st.get("mig_n", 0) < 3:
+        _migrate(watcher)
+        return True
     if _st["proc"] and _st["proc"].poll() is None and (
-            _find() or time.monotonic() - float(_st.get("launched") or 0.0) < 15.0):
+            h or time.monotonic() - float(_st.get("launched") or 0.0) < 15.0):
         return True          # уже є або щойно запущене ще вантажиться — друге не відкриваємо
+    return _launch(watcher, exe)
+
+
+def _migrate(watcher):
+    """У фоні: закрити Edge, запущений без прапорця, і запустити заново (не блокує Tk)."""
+    if _st.get("migrating") or _st.get("mig_n", 0) >= 3:
+        return               # 3 спроби не вийшли — працюємо як є (з рамкою), без вічного перезапуску
+    _st["migrating"] = True
+    _st["mig_n"] = _st.get("mig_n", 0) + 1
+
+    def run():
+        try:
+            _close_old_mode()
+            import webui
+            exe = webui.edge_path()
+            ok = bool(exe) and _launch(watcher, exe)
+        except Exception as e:
+            dc_core.dlog("webov migrate fail " + repr(e))
+            ok = False
+        finally:
+            _st["migrating"] = False
+        if ok and window(wait=20):
+            ensure_keep(watcher)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _launch(watcher, exe):
+    import webui
     bridge, port = webui.start(watcher)
     url = f"http://127.0.0.1:{port}/?t={bridge.token}#overlay"
     os.makedirs(webui.PROFILE + "_ov", exist_ok=True)
@@ -167,7 +203,7 @@ def prelaunch(watcher):
             "--window-position=-32000,-32000", "--no-first-run", "--no-default-browser-check",
             "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
             "--disable-features=Translate,msEdgeSidebarV2,msUndersideButton,msHubApps",
-            "--disable-sync", "--force-dark-mode"]
+            "--disable-sync", "--force-dark-mode"] + NO_DCOMP
     si = subprocess.STARTUPINFO()
     si.dwFlags |= 1                # STARTF_USESHOWWINDOW
     si.wShowWindow = 0             # SW_HIDE: вікно створюється, але не показується (без кнопки на панелі)
@@ -181,6 +217,42 @@ def prelaunch(watcher):
 
 
 KEEP_TITLE = "DAC Keep"
+
+# ГОЛОВНЕ для вигляду: за замовчуванням Edge малює вікно через DirectComposition
+# (WS_EX_NOREDIRECTIONBITMAP), а такому вікну Windows НЕ застосовує обрізку SetWindowRgn —
+# тому навколо картки було видно рамку Edge і смугу заголовка з ✕. З цим прапорцем вікно
+# звичайне, і обрізка працює до пікселя (перевірено на екрані).
+NO_DCOMP = ["--disable-direct-composition"]
+WS_EX_NOREDIRECTIONBITMAP = 0x00200000
+
+
+def _old_mode(hwnd):
+    """Вікно запущене ще без прапорця (обрізка на ньому не працює)."""
+    user32.GetWindowLongW.restype = ctypes.c_long
+    return bool(user32.GetWindowLongW(ctypes.c_void_p(hwnd), GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP)
+
+
+def _close_old_mode():
+    """Закриває вікна оверлея й запасне, запущені старим способом, і чекає, поки Edge цього
+    профілю вийде — тоді наступний запуск уже з правильним прапорцем."""
+    hs = [h for h in (_find_title(TITLE), _find_title(KEEP_TITLE)) if h]
+    if not hs:
+        return
+    dc_core.dlog("webov: Edge window without region support -> relaunching it")
+    for h in hs:
+        user32.PostMessageW(ctypes.c_void_p(h), 0x0010, 0, 0)
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 4 and (_find_title(TITLE) or _find_title(KEEP_TITLE)):
+        time.sleep(0.05)
+    p = _st.get("proc")
+    if p is not None and p.poll() is None:
+        try:
+            p.wait(timeout=3)
+        except Exception:
+            pass
+    else:
+        time.sleep(1.5)     # процес Edge з попереднього запуску програми — даємо йому вийти
+    _st.update(proc=None, hwnd=None, launched=0.0, cap=None, rgn=None)
 
 
 def _find_title(title):
@@ -213,18 +285,23 @@ def ensure_keep(watcher):
         url = "data:text/html,<title>" + KEEP_TITLE.replace(" ", "%20") + "</title>"
         args = [exe, f"--app={url}", f"--user-data-dir={webui.PROFILE}_ov", "--window-size=120,80",
                 "--window-position=-32000,-32000", "--no-first-run", "--no-default-browser-check",
-                "--disable-features=Translate,msEdgeSidebarV2,msUndersideButton,msHubApps", "--disable-sync"]
+                "--disable-features=Translate,msEdgeSidebarV2,msUndersideButton,msHubApps", "--disable-sync"] + NO_DCOMP
         si = subprocess.STARTUPINFO()
         si.dwFlags |= 1
         si.wShowWindow = 0
         subprocess.Popen(args, creationflags=0x08000000, startupinfo=si)
         t0 = time.monotonic()
+        seen = None
         while time.monotonic() - t0 < 15:
             h = _find_title(KEEP_TITLE)
             if h:
-                _style(h)
-                user32.ShowWindow(ctypes.c_void_p(h), 0)       # SW_HIDE
-                return
+                if seen is None:
+                    seen = time.monotonic()
+                    _style(h)
+                if user32.IsWindowVisible(ctypes.c_void_p(h)):
+                    user32.ShowWindow(ctypes.c_void_p(h), 0)   # SW_HIDE (Edge інколи показує його вже після нас)
+                if time.monotonic() - seen > 4:
+                    return
             time.sleep(0.05)
     except Exception as e:
         dc_core.dlog("webov keep fail " + repr(e))
@@ -235,6 +312,11 @@ def window(wait=6.0):
     t0 = time.monotonic()
     while time.monotonic() - t0 < wait:
         h = _find()
+        if h and (_st.get("migrating") or (_old_mode(h) and _st.get("mig_n", 0) < 3)):
+            # вікно старого зразка (рамку не сховати) — перезапускаємо у фоні, а поки його не беремо
+            if not _st.get("migrating") and _st.get("watcher") is not None:
+                _migrate(_st["watcher"])
+            h = None
         if h:
             if _st["hwnd"] != h:
                 _st["hwnd"] = h
