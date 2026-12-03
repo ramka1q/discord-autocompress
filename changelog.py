@@ -10,6 +10,12 @@ changelog.py — версія програми та список змін по �
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.5.11", "date": "2026-12-03 21:19", "items": [
+        {"icon": "🛠", "tab": None,
+         "uk": ("Після закриття вікно стиснення знову з'являється одразу", "Якщо закрити вікно стиснення через Alt+F4 або хрестик Windows, програма вважала його відкритим: наступний Ctrl+V нічого не робив або дуже довго чекав. Тепер таке закриття розпізнається, а повторний Ctrl+V того самого файлу не починає очікування заново."),
+         "ru": ("После закрытия окно сжатия снова появляется сразу", "Если закрыть окно сжатия через Alt+F4 или крестик Windows, программа считала его открытым: следующий Ctrl+V ничего не делал или очень долго ждал. Теперь такое закрытие распознаётся, а повторный Ctrl+V того же файла не начинает ожидание заново."),
+         "en": ("The compress window comes back right after closing", "Closing the compress window with Alt+F4 or the Windows close button left the app thinking it was still open: the next Ctrl+V did nothing or took very long. That close is now detected, and pressing Ctrl+V again on the same file no longer restarts the wait.")},
+    ]},
     {"v": "3.5.10", "date": "2026-12-03 21:13", "items": [
         {"icon": "🛠", "tab": None,
          "uk": ("Вікно стиснення не буває порожнім", "Якщо сторінка вікна стиснення в темі Moon «заснула», після Ctrl+V показувалось порожнє вікно, якого не видно. Тепер, якщо вона не відповіла за 2,5 с, одразу з'являється звичайне вікно стиснення, а зависле перезапускається."),

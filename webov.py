@@ -281,6 +281,22 @@ class Mirror:
         ov = self.ov
         if ov._closed:
             return self.close()
+        hw = _st.get("hwnd")
+        if hw and not user32.IsWindow(ctypes.c_void_p(hw)):
+            # веб-вікно закрили напряму (Alt+F4 / хрестик Windows). Раніше Tk-вікно під ним лишалось
+            # «відкритим» і невидимим — наступні Ctrl+V ігнорувались або чекали новий Edge.
+            _st["hwnd"] = None
+            if self.shown:
+                dc_core.dlog("webov: web window closed by user -> close overlay")
+                if getattr(self.b, "overlay", None) is self:
+                    self.b.overlay = None
+                try:
+                    ov._close()
+                except Exception:
+                    pass
+            else:
+                self._fail()
+            return
         try:
             sc = scene(ov)
             js = json.dumps(sc, ensure_ascii=False, sort_keys=True)

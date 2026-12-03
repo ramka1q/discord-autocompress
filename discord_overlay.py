@@ -2204,10 +2204,14 @@ class Watcher:
         if self.overlay_open and ov is None:
             return                         # відкритий редактор з «Моїх монтажів» — не заважаємо
         if self.overlay_open and ov is not None and not ov._closed:
-            busy = ov._screen not in ("done", "done_split", "error", "offer") or getattr(ov, "_suspend_vis", False)
+            busy = (ov._screen not in ("done", "done_split", "error", "offer")
+                    or getattr(ov, "_suspend_vis", False)
+                    # той самий файл, а вікно ще відкривається / вже стоїть на пропозиції — не
+                    # починаємо все заново (раніше кожен Ctrl+V знову чекав запуск Edge)
+                    or (ov._screen == "offer" and os.path.normcase(ov.file_path) == os.path.normcase(path)))
             if busy:
                 # уже стискаємо — просто показуємо те вікно (раніше Ctrl+V тоді нічого не робив)
-                dc_core.dlog("paste while compressing -> show current overlay")
+                dc_core.dlog("paste while overlay busy/same file (screen=%s) -> show current" % ov._screen)
                 ov._visible = False      # найближчий _visibility_tick (≤0.3 с) покаже його знову
                 return
             dc_core.dlog("paste replaces previous overlay (screen=%s)" % ov._screen)
