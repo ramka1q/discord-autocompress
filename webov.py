@@ -180,6 +180,56 @@ def prelaunch(watcher):
     return True
 
 
+KEEP_TITLE = "DAC Keep"
+
+
+def _find_title(title):
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def cb(hwnd, _):
+        n = user32.GetWindowTextLengthW(hwnd)
+        if n == len(title):
+            buf = ctypes.create_unicode_buffer(n + 1)
+            user32.GetWindowTextW(hwnd, buf, n + 1)
+            if buf.value == title:
+                found.append(hwnd)
+        return True
+    user32.EnumWindows(cb, 0)
+    return found[0] if found else None
+
+
+def ensure_keep(watcher):
+    """Друге, порожнє й сховане вікно Edge у тому ж профілі. Поки воно є, Edge не вимикається,
+    навіть якщо вікно стиснення закрили (Alt+F4 / ✕ самого Edge) — і нове відкривається за
+    частку секунди в дизайні Moon, а не через 6 с запасним Tk-вікном."""
+    import webui
+    try:
+        if watcher.cfg.get("web_ui", True) is False or _find_title(KEEP_TITLE):
+            return
+        exe = webui.edge_path()
+        if not exe:
+            return
+        url = "data:text/html,<title>" + KEEP_TITLE.replace(" ", "%20") + "</title>"
+        args = [exe, f"--app={url}", f"--user-data-dir={webui.PROFILE}_ov", "--window-size=120,80",
+                "--window-position=-32000,-32000", "--no-first-run", "--no-default-browser-check",
+                "--disable-features=Translate,msEdgeSidebarV2,msUndersideButton,msHubApps", "--disable-sync"]
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= 1
+        si.wShowWindow = 0
+        subprocess.Popen(args, creationflags=0x08000000, startupinfo=si)
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 15:
+            h = _find_title(KEEP_TITLE)
+            if h:
+                _style(h)
+                user32.ShowWindow(ctypes.c_void_p(h), 0)       # SW_HIDE
+                return
+            time.sleep(0.05)
+    except Exception as e:
+        dc_core.dlog("webov keep fail " + repr(e))
+
+
 def window(wait=6.0):
     """hwnd вікна оверлея (чекає, поки Edge його створить)."""
     t0 = time.monotonic()
@@ -210,11 +260,38 @@ def place(x, y, w, h, show=True, activate=False):
     fl = (SWP_SHOWWINDOW if show else SWP_HIDEWINDOW) | (0 if activate else SWP_NOACTIVATE)
     W, H = int(w) + dl + dr, int(h) + dt + db
     user32.SetWindowPos(hv, ctypes.c_void_p(HWND_TOPMOST), int(x) - dl, int(y) - dt, W, H, fl)
+    _apply_rgn(hw, w, h)
+
+
+def _apply_rgn(hw, w, h):
+    """Обрізка вікна до картки з заокругленими кутами (рамка й заголовок Edge — поза нею)."""
     dl2, dt2, _r, _b = _frame(hw)          # після зміни розміру — точні відступи ще раз
     gdi = ctypes.windll.gdi32
     gdi.CreateRoundRectRgn.restype = ctypes.c_void_p
     rgn = gdi.CreateRoundRectRgn(dl2, dt2, dl2 + int(w) + 1, dt2 + int(h) + 1, 52, 52)
-    user32.SetWindowRgn(hv, ctypes.c_void_p(rgn), True)
+    user32.SetWindowRgn(ctypes.c_void_p(hw), ctypes.c_void_p(rgn), True)
+    _st["rgn"] = (hw, int(w), int(h))
+
+
+def keep_region():
+    """Edge після показу/зміни розміру інколи САМ скидає обрізку вікна — тоді видно його рамку
+    й заголовок з ✕ (саме вона на скріні користувача). Повертаємо обрізку, щойно вона зникла."""
+    r = _st.get("rgn")
+    if not r:
+        return
+    hw, w, h = r
+    gdi = ctypes.windll.gdi32
+    gdi.CreateRectRgn.restype = ctypes.c_void_p
+    tmp = gdi.CreateRectRgn(0, 0, 0, 0)
+    try:
+        has = user32.GetWindowRgn(ctypes.c_void_p(hw), ctypes.c_void_p(tmp))
+    finally:
+        gdi.DeleteObject(ctypes.c_void_p(tmp))
+    if has == 0 and user32.IsWindow(ctypes.c_void_p(hw)):          # ERROR = обрізки немає
+        n = _st["rgn_fix"] = _st.get("rgn_fix", 0) + 1
+        if n <= 5:
+            dc_core.dlog("webov: Edge dropped the window region -> re-applied")
+        _apply_rgn(hw, w, h)
 
 
 def hide():
@@ -357,6 +434,8 @@ class Mirror:
             elif not vis and self.shown:
                 hide()
                 self.shown = False
+            if self.shown:
+                keep_region()
         except Exception as e:
             dc_core.dlog("webov tick fail " + repr(e))
         ov.after(33, self.tick)

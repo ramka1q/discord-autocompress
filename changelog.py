@@ -10,6 +10,12 @@ changelog.py — версія програми та список змін по �
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.5.14", "date": "2026-12-03 21:36", "items": [
+        {"icon": "🛠", "tab": None,
+         "uk": ("Без рамки навколо вікна стиснення", "Edge інколи сам прибирав обрізку вікна, і навколо картки з'являлась темна рамка з хрестиком. Тепер програма одразу її повертає. А якщо вікно стиснення все ж закрити хрестиком Edge, наступне відкривається за частку секунди і знову в дизайні Moon, а не запасним вікном."),
+         "ru": ("Без рамки вокруг окна сжатия", "Edge иногда сам убирал обрезку окна, и вокруг карточки появлялась тёмная рамка с крестиком. Теперь программа сразу её возвращает. А если окно сжатия всё же закрыть крестиком Edge, следующее открывается за долю секунды и снова в дизайне Moon, а не запасным окном."),
+         "en": ("No frame around the compress window", "Edge sometimes dropped the window clipping on its own, and a dark frame with a ✕ showed around the card. The app now restores it right away. And if the compress window is closed with Edge's ✕ anyway, the next one opens in a fraction of a second, still in the Moon design instead of the fallback window.")},
+    ]},
     {"v": "3.5.13", "date": "2026-12-03 21:30", "items": [
         {"icon": "🛠", "tab": None,
          "uk": ("Вікно стиснення в темі Moon більше не «ламається» після закриття", "Над карткою було видно смугу заголовка Edge з власною кнопкою ✕. Натискання на неї закривало Edge, і наступний Ctrl+V показував запасне вікно замість звичайного. Тепер ця смуга схована, і вікно щоразу відкривається в дизайні Moon."),

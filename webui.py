@@ -820,7 +820,7 @@ def close_all():
     """Закриває всі веб-вікна програми (меню, галерея, «Що нового», вікно стиснення)."""
     import ctypes
     u32 = ctypes.windll.user32
-    titles = set(TITLES.values()) | {"DAC Overlay"}
+    titles = set(TITLES.values()) | {"DAC Overlay", "DAC Keep"}
     found = []
 
     @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)

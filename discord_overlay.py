@@ -1930,7 +1930,11 @@ class Watcher:
                 import webui
                 webui.prelaunch(self)          # сховане вікно меню/галереї/новин — показ миттєвий
                 webov.prelaunch(self)
-                threading.Thread(target=lambda: webov.window(wait=20), daemon=True).start()
+
+                def ready():
+                    if webov.window(wait=20):
+                        webov.ensure_keep(self)    # тримає Edge живим, якщо вікно стиснення закриють
+                threading.Thread(target=ready, daemon=True).start()
         except Exception as e:
             dc_core.dlog("webov prelaunch fail " + repr(e))
 
