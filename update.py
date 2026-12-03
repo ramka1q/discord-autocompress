@@ -113,6 +113,47 @@ def _plan(files, base):
         return list(files), None
 
 
+def _replace(tmp, dst):
+    """Атомарна заміна з повторами. Раніше зайнятий файл (шрифт, який тримає Windows, або
+    антивірус) кидав PermissionError і оновлення з меню падало цілком. Якщо файл не дає себе
+    замінити — відсуваємо його в .old (Windows дозволяє перейменувати відкритий файл)."""
+    import time
+    for i in range(6):
+        try:
+            os.replace(tmp, dst)
+            return True
+        except PermissionError:
+            time.sleep(0.25 * (i + 1))
+        except OSError:
+            break
+    try:
+        old = dst + ".old"
+        if os.path.exists(old):
+            os.remove(old)
+        os.replace(dst, old)
+        os.replace(tmp, dst)
+        return True
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return False
+
+
+def _cleanup_old():
+    """Прибирає .old від попередніх оновлень (коли їх уже ніхто не тримає)."""
+    for root, _d, names in os.walk(HERE):
+        for n in names:
+            if n.endswith(".old"):
+                try:
+                    os.remove(os.path.join(root, n))
+                except OSError:
+                    pass
+        if root != HERE and root.count(os.sep) - HERE.count(os.sep) >= 1:
+            _d[:] = []
+
+
 def _sync(quiet: bool = True, apply: bool = True, progress=None, on_plan=None):
     """Ядро оновлення. Повертає (ok: bool, changed: int).
     ok=False -> збій (мережа/репо); changed = скільки файлів відрізняється/замінено.
@@ -169,7 +210,11 @@ def _sync(quiet: bool = True, apply: bool = True, progress=None, on_plan=None):
         tmp = dst + ".new"
         with open(tmp, "wb") as f:
             f.write(data)
-        os.replace(tmp, dst)   # атомарна заміна (безпечно навіть для запущеного .py)
+        if not _replace(tmp, dst):
+            changed -= 1       # файл зайнятий (шрифт/антивірус) — решту все одно оновлюємо
+
+    if apply:
+        _cleanup_old()
 
     if not quiet:
         print(f"[OK] Оновлено файлів: {changed}." if changed else "[OK] Уже остання версія.")

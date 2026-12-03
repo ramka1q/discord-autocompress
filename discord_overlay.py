@@ -322,7 +322,10 @@ class Overlay(tk.Toplevel):
                 import webui
                 if webov.window(wait=0.05):
                     self._attach_web(watcher)
+                elif webov._st.get("gave_up"):
+                    pass      # сторінка оверлея не вантажиться на цьому ПК — одразу звичайне вікно
                 else:
+                    webov.close_stuck()      # не плодимо ще одне зависле «127.0.0.1»
                     # веб-вікна нема (його закрив Edge / сон ПК): запускаємо і чекаємо до 4 с,
                     # а не показуємо одразу запасне Tk-вікно (воно виглядало «криво»)
                     webov.prelaunch(watcher)
@@ -1863,11 +1866,26 @@ class Watcher:
                     and not self.overlay_open):
                 import webov
                 st = webov._st
-                recent = time.monotonic() - float(st.get("launched") or 0.0) < 15.0
-                if not recent and not webov._find():
-                    dc_core.dlog("watchdog: overlay web window gone -> relaunch")
-                    webov.prelaunch(self)
-                    threading.Thread(target=lambda: webov.window(wait=20), daemon=True).start()
+                now = time.monotonic()
+                recent = now - float(st.get("launched") or 0.0) < 15.0
+                if webov._find():
+                    st["fails"] = []
+                    st["gave_up"] = False
+                elif not recent:
+                    # прибрати вікна, де сторінка не завантажилась (інакше вони накопичуються)
+                    webov.close_stuck()
+                    fails = [t for t in st.get("fails", []) if now - t < 600]
+                    if len(fails) >= 3:
+                        # 3 невдалі запуски за 10 хв: далі не плодимо вікна, Ctrl+V відкриє звичайне вікно
+                        if not st.get("gave_up"):
+                            st["gave_up"] = True
+                            dc_core.dlog("watchdog: overlay page never loads -> stop relaunching (Tk fallback)")
+                    else:
+                        fails.append(now)
+                        st["fails"] = fails
+                        dc_core.dlog("watchdog: overlay web window gone -> relaunch")
+                        webov.prelaunch(self)
+                        threading.Thread(target=lambda: webov.window(wait=20), daemon=True).start()
         except Exception as e:
             dc_core.dlog("watchdog fail " + repr(e))
         self.root.after(10000, self._web_watchdog)

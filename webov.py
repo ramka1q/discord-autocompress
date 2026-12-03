@@ -52,6 +52,42 @@ def _find():
     return h
 
 
+def _stuck_windows():
+    """Edge-вікна, сторінка в яких так і не завантажилась: замість назви вони показують голу адресу
+    («127.0.0.1…»). Сторож шукає вікно за назвою «DAC Overlay», тож такі вікна раніше накопичувались
+    десятками (кожні 10 с нове)."""
+    from webui import _is_edge
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def cb(hwnd, _):
+        n = user32.GetWindowTextLengthW(hwnd)
+        if n:
+            buf = ctypes.create_unicode_buffer(n + 1)
+            user32.GetWindowTextW(hwnd, buf, n + 1)
+            if buf.value.startswith("127.0.0.1") and _is_edge(hwnd):
+                found.append(hwnd)
+        return True
+    user32.EnumWindows(cb, 0)
+    return found
+
+
+def close_stuck():
+    """Закриває завислі вікна оверлея і процес, який їх запустив.
+    Щойно запущене (до 15 с) не чіпаємо — воно може ще вантажитись."""
+    if time.monotonic() - float(_st.get("launched") or 0.0) < 15.0:
+        return
+    for h in _stuck_windows():
+        user32.PostMessageW(ctypes.c_void_p(h), 0x0010, 0, 0)       # WM_CLOSE
+    p = _st.get("proc")
+    if p is not None and p.poll() is None:
+        try:
+            p.kill()
+        except OSError:
+            pass
+    _st["proc"] = None
+
+
 def _style(hwnd):
     """Без кнопки на панелі задач (рамку Edge не чіпаємо — її ховає обрізка вікна в place)."""
     h = ctypes.c_void_p(hwnd)
@@ -93,8 +129,9 @@ def prelaunch(watcher):
     exe = webui.edge_path()
     if not exe:
         return False
-    if _st["proc"] and _st["proc"].poll() is None and _find():
-        return True
+    if _st["proc"] and _st["proc"].poll() is None and (
+            _find() or time.monotonic() - float(_st.get("launched") or 0.0) < 15.0):
+        return True          # уже є або щойно запущене ще вантажиться — друге не відкриваємо
     bridge, port = webui.start(watcher)
     url = f"http://127.0.0.1:{port}/?t={bridge.token}#overlay"
     os.makedirs(webui.PROFILE + "_ov", exist_ok=True)

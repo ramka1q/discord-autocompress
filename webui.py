@@ -610,6 +610,13 @@ class Bridge:
         return t or None
 
 
+def _json_default(o):
+    """Не-JSON значення (функція тощо) раніше валило всю відповідь -> сторінка вікна стиснення
+    не отримувала стан і зависала як «127.0.0.1». Тепер такі значення стають null (і пишемо в лог)."""
+    dc_core.dlog("webui json: non-serializable " + type(o).__name__ + " " + repr(o)[:120])
+    return None
+
+
 class _Req:
     """Мінімальний HTTP/1.1 на сирому socket (у старому .exe немає http.server)."""
     REASON = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 500: "Server Error"}
@@ -648,7 +655,7 @@ class _Req:
 
     def send(self, code, body, ctype="application/json; charset=utf-8", cache=False):
         if isinstance(body, (dict, list)):
-            body = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            body = json.dumps(body, ensure_ascii=False, default=_json_default).encode("utf-8")
         elif isinstance(body, str):
             body = body.encode("utf-8")
         lines = [f"HTTP/1.1 {code} {self.REASON.get(code, 'OK')}", f"Content-Type: {ctype}",
@@ -822,7 +829,7 @@ def close_all():
         if n:
             buf = ctypes.create_unicode_buffer(n + 1)
             u32.GetWindowTextW(hwnd, buf, n + 1)
-            if buf.value in titles and _is_edge(hwnd):
+            if (buf.value in titles or buf.value.startswith("127.0.0.1")) and _is_edge(hwnd):
                 found.append(hwnd)
         return True
     u32.EnumWindows(cb, 0)
