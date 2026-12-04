@@ -170,6 +170,7 @@ STR = {
     "ov_split":         {"uk": "Поділити на частини  🧩", "ru": "Разделить на части  🧩", "en": "Split into parts  🧩"},
     "unit_mb":          {"uk": "МБ", "ru": "МБ", "en": "MB"},
     "ov_split_bal":     {"uk": "Стиснути і поділити  ⚖", "ru": "Сжать и разделить  ⚖", "en": "Compress & split  ⚖"},
+    "ov_no_audio":      {"uk": "без звуку", "ru": "без звука", "en": "no audio"},
     "ov_trim":          {"uk": "Обрізати момент ✂", "ru": "Обрезать момент ✂", "en": "Trim a moment ✂"},
     "ov_working":       {"uk": "Стискаю…", "ru": "Сжимаю…", "en": "Compressing…"},
     "ov_splitting":     {"uk": "Ділю на частини…", "ru": "Делю на части…", "en": "Splitting…"},

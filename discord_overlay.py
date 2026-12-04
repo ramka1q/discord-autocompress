@@ -19,6 +19,7 @@ import ctypes
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -47,6 +48,21 @@ C_KEY = "#010203"
 FONT = themes.FONT
 LANG = "en"
 THEME = "mono"
+
+# Емодзі у вікні стиснення не показуємо (на прохання користувача). З текстів вони прибираються,
+# а значки кнопок і кружка — прості лінійні іконки за іменем: у веб-дизайні їх малює сторінка
+# (SVG), у звичайному вікні — лінії на канвасі (_draw_icon). ✓ ✕ ✗ і стрілки — не емодзі, лишаються.
+_EMOJI = "[\U0001F000-\U0001FFFF\u2300-\u23FF\u25B6\u25C0\u2600-\u2712\u2714\u2716\u2718-\u27BF\u2B00-\u2BFF\uFE0F\u200D]"
+_EMOJI_RE = re.compile("[ \t]*(?:" + _EMOJI + ")+[ \t]*")
+ICON_OF = {"▶": "play", "🧩": "parts", "⚖": "balance", "✂": "cut", "🗜": "shrink", "🎬": "video",
+           "🖼": "image", "🎵": "audio", "⚠": "warn", "✏": "edit"}
+
+
+def plain(text):
+    """(текст без емодзі, ім'я іконки або None) — іконка з першого знайомого емодзі."""
+    text = str(text)
+    icon = next((ICON_OF[ch] for ch in text if ch in ICON_OF), None)
+    return _EMOJI_RE.sub(" ", text).strip(), icon
 
 
 def apply_theme(name: str):
@@ -603,6 +619,7 @@ class Overlay(tk.Toplevel):
         self._widgets.append(w)
 
     def _text(self, text, y, size, color, bold=True, x=None, tags=(), width=None):
+        text = plain(text)[0]
         if ui.is_mono(self.P) and bold and size >= 15:      # Moon: заголовок Instrument Serif курсивом
             f = ui.title_font(text, size - 1)
         else:
@@ -632,29 +649,65 @@ class Overlay(tk.Toplevel):
         ui.grad_ring(self.canvas, cx, cy, R + 4, 4, 1.0, c1, c2, C_BG2, tags=("dyn", "badge"), segs=48)
         self.canvas.create_oval(cx - R + 2, cy - R + 2, cx + R - 2, cy + R - 2,
                                 fill=C_BG2, outline="", tags=("dyn", "badge"))
-        self.canvas.create_text(cx, cy + 1, text=icon, font=(FONT, 24), fill=C_TEXT, tags=("dyn", "badge"))
+        self._draw_icon(icon, cx, cy, R * 0.95, C_TEXT, ("dyn", "badge"))
 
-    def _chip(self, cx, cy, text, fg, fill, size=10, tag=None, pad=12, anchor="center"):
-        """Заокруглений «чип» з текстом; повертає (x1, x2)."""
-        w = ui.measure(self, text, size) + 2 * pad
+    def _draw_icon(self, name, cx, cy, size, color, tags):
+        """Лінійна іконка на канвасі (замість емодзі) — та сама, що SVG у веб-дизайні."""
+        c, k = self.canvas, size / 24.0
+        P = lambda *xy: [cx + (v - 12) * k if i % 2 == 0 else cy + (v - 12) * k for i, v in enumerate(xy)]
+        w = max(1.5, 1.8 * k)
+        ln = dict(fill=color, width=w, capstyle="round", joinstyle="round", tags=tags)
+        ov = dict(outline=color, width=w, tags=tags)
+        if name == "video":
+            c.create_line(*P(6, 5, 18, 5, 21, 8, 21, 16, 18, 19, 6, 19, 3, 16, 3, 8, 6, 5), **ln)
+            c.create_polygon(*P(10, 9, 15, 12, 10, 15), fill=color, outline=color, tags=tags)
+        elif name == "image":
+            c.create_line(*P(6, 4, 18, 4, 21, 7, 21, 17, 18, 20, 6, 20, 3, 17, 3, 7, 6, 4), **ln)
+            c.create_oval(*P(7, 8, 11, 12), **ov)
+            c.create_line(*P(21, 15, 16, 10, 6, 20), **ln)
+        elif name == "audio":
+            c.create_line(*P(9, 18, 9, 5, 20, 3, 20, 16), **ln)
+            c.create_oval(*P(3, 15, 9, 21), **ov)
+            c.create_oval(*P(14, 13, 20, 19), **ov)
+        elif name == "shrink":
+            c.create_line(*P(4, 14, 10, 14, 10, 20), **ln)
+            c.create_line(*P(20, 10, 14, 10, 14, 4), **ln)
+            c.create_line(*P(14, 10, 21, 3), **ln)
+            c.create_line(*P(3, 21, 10, 14), **ln)
+        elif name == "warn":
+            c.create_line(*P(12, 3, 22, 20, 2, 20, 12, 3), **ln)
+            c.create_line(*P(12, 9, 12, 14), **ln)
+            c.create_line(*P(12, 17, 12, 17.2), **ln)
+        elif name == "edit":
+            c.create_line(*P(4, 20, 5, 16, 16.5, 4.5, 19.5, 7.5, 8, 19, 4, 20), **ln)
+            c.create_line(*P(13, 20, 21, 20), **ln)
+
+    def _chip(self, cx, cy, text, fg, fill, size=10, tag=None, pad=12, anchor="center", icon=None):
+        """Заокруглений «чип» з текстом (і лінійною іконкою справа); повертає (x1, x2)."""
+        text = plain(text)[0]
+        isz = size + 4 if icon else 0
+        w = ui.measure(self, text, size) + 2 * pad + (isz + 6 if icon else 0)
         h = size * 2 + 10
         x1 = cx - w / 2 if anchor == "center" else (cx if anchor == "w" else cx - w)
         tags = ("dyn", "chip") + ((tag,) if tag else ())
         if not hasattr(self, "_w_chips"):
             self._w_chips = []
         self._w_chips.append({"t": text, "x1": x1, "x2": x1 + w, "cy": cy, "h": h, "tag": tag or "",
-                              "size": size, "hot": tag == "custmb"})
+                              "size": size, "hot": tag == "custmb", "ic": icon})
         ui.round_rect(self.canvas, x1, cy - h / 2, x1 + w, cy + h / 2, h / 2, fill=fill,
                       outline="", tags=tags + (("chipbg_" + tag,) if tag else ()))
-        self.canvas.create_text(x1 + w / 2, cy, text=text, fill=fg, font=(FONT, size, "bold"),
-                                tags=tags)
+        tx = x1 + w / 2 - (isz + 6) / 2 if icon else x1 + w / 2
+        self.canvas.create_text(tx, cy, text=text, fill=fg, font=(FONT, size, "bold"), tags=tags)
+        if icon:
+            self._draw_icon(icon, x1 + w - pad - isz / 2, cy, isz, fg, tags)
         return x1, x1 + w
 
     # ---- кнопки на канвасі (градієнтні пігулки з hover/press) ----
     def _cbutton(self, text, cmd, cx, cy, w, kind="primary"):
         tag = f"b{self._btn_seq}"
         self._btn_seq += 1
-        self._btns[tag] = {"text": text, "cmd": cmd, "cx": cx, "cy": cy, "w": w, "kind": kind,
+        text, icon = plain(text)
+        self._btns[tag] = {"text": text, "icon": icon, "cmd": cmd, "cx": cx, "cy": cy, "w": w, "kind": kind,
                            "hover": False, "down": False}
         self._draw_btn(tag)
         return tag
@@ -789,7 +842,7 @@ class Overlay(tk.Toplevel):
                         parts.append(_fmt_dur(inf["duration"]))
                     parts.append(f"{inf['fps']:.0f} fps")
                     if not inf["has_audio"]:
-                        parts.append("🔇")
+                        parts.append(L("ov_no_audio"))
                     meta = "  ·  ".join(parts)
                 elif kind == "image":
                     w, h = media.image_dims(path)
@@ -813,7 +866,7 @@ class Overlay(tk.Toplevel):
         self._clear()
         self._screen = "offer"
         name = ui.ellipsize(self, os.path.basename(self.file_path), self._full_w(), 10)
-        icon = {"video": "🎬", "image": "🖼", "audio": "🎵", "shrink": "🗜"}.get(self.kind, "🎬")
+        icon = {"video": "video", "image": "image", "audio": "audio", "shrink": "shrink"}.get(self.kind, "video")
         big = {"video": "ov_video_big", "image": "ov_image_big",
                "audio": "ov_audio_big", "shrink": "ov_shrink_q"}.get(self.kind, "ov_video_big")
         self._badge(icon, 100)
@@ -824,11 +877,11 @@ class Overlay(tk.Toplevel):
         if self.kind == "shrink":
             self._chip(cx, 222, f"{self.size_mb:.1f} {u}", C_TEXT, C_BG2)
         else:
-            # «було -> стане»: лівий чип — поточний розмір, правий (клікабельний ✏) — ціль
+            # «було -> стане»: лівий чип — поточний розмір, правий (клікабельний, з олівцем) — ціль
             left = f"{self.size_mb:.1f} {u}"
-            right = f"≈ {float(self.cfg['target_mb']):g} {u}  ✏"
+            right = f"≈ {float(self.cfg['target_mb']):g} {u}"
             lw = ui.measure(self, left, 10) + 24
-            rw = ui.measure(self, right, 10) + 24
+            rw = ui.measure(self, right, 10) + 24 + 20
             gap = 46
             x0 = cx - (lw + gap + rw) / 2
             self._chip(x0, 222, left, C_TEXT, ui.mix(C_BG2, C_RED, 0.25), anchor="w")
@@ -838,7 +891,7 @@ class Overlay(tk.Toplevel):
             self.canvas.create_polygon(ax2 - 1, 216, ax2 + 7, 222, ax2 - 1, 228,
                                        fill=ui.accent2(self.P), outline="", tags="dyn")
             self._chip(x0 + lw + gap, 222, right, ui.ink(C_BLURPLE), C_BLURPLE, tag="custmb",
-                       anchor="w")
+                       anchor="w", icon="edit")
             c = self.canvas
             c.tag_bind("custmb", "<Button-1>", lambda e: self._custom_input())
             c.tag_bind("custmb", "<Enter>", lambda e: (c.itemconfig("chipbg_custmb", fill=C_BLURPLE_H),
@@ -913,9 +966,9 @@ class Overlay(tk.Toplevel):
         """Крутить цікаві факти кожні ~4.5с, поки видно екран стиснення."""
         if self._screen != "progress":
             return
-        eff = getattr(self, "_jokes_eff", None) or ["💡"]
+        eff = getattr(self, "_jokes_eff", None) or [""]
         try:
-            self.canvas.itemconfig(self.joke_id, text="💡  " + eff[self._joke_i % len(eff)])
+            self.canvas.itemconfig(self.joke_id, text=plain(eff[self._joke_i % len(eff)])[0])
         except tk.TclError:
             return
         self._joke_i += 1
@@ -1026,7 +1079,7 @@ class Overlay(tk.Toplevel):
         tick()
 
     def _total_saved_line(self, y, milestone=0):
-        """Рядок «разом зекономлено N 💙» (або 🎉-ювілей). Повертає наступний вільний y."""
+        """Рядок «разом зекономлено N» (або ювілей). Повертає наступний вільний y."""
         try:
             u, g = L("unit_mb"), L("unit_gb")
             if milestone:
@@ -1118,7 +1171,7 @@ class Overlay(tk.Toplevel):
     def _show_error(self, msg, allow_split=True, allow_trim=True):
         self._clear()
         self._screen = "error"
-        self._badge("⚠", 100, C_WARN, ui.lighten(C_WARN, 0.3))
+        self._badge("warn", 100, C_WARN, ui.lighten(C_WARN, 0.3))
         self._text(L("ov_fail"), 164, 15, C_TEXT)
         tid = self._text(msg, 190, 10, C_MUTED, bold=False)
         self.canvas.itemconfig(tid, anchor="n")
@@ -1202,7 +1255,7 @@ class Overlay(tk.Toplevel):
 
     def _shrink_input(self):
         """Екран, де юзер ВВОДИТЬ бажаний розмір у МБ (не більше за саме відео)."""
-        self._size_input("🗜", L("ov_shrink_type", max=f"{self.size_mb:.1f}"),
+        self._size_input("shrink", L("ov_shrink_type", max=f"{self.size_mb:.1f}"),
                          str(max(1, int(self.size_mb * 0.6))), self._do_shrink_typed, self._close)
 
     def _read_mb(self):
@@ -1225,7 +1278,7 @@ class Overlay(tk.Toplevel):
         """Екран вводу СВОГО розміру: від 0.5 МБ до розміру самого файла (можна й менше ліміту)."""
         lim = float(self.cfg["target_mb"])
         init = lim if lim < self.size_mb else max(1, int(self.size_mb * 0.6))
-        self._size_input("✏", L("ov_custom_type", min="0.5", max=f"{self.size_mb:.1f}"),
+        self._size_input("edit", L("ov_custom_type", min="0.5", max=f"{self.size_mb:.1f}"),
                          f"{init:g}", self._do_custom_typed, self._show_offer)
 
     def _do_custom_typed(self):

@@ -225,6 +225,20 @@ function col(c) {           // будь-який колір із Tk -> тіль�
   return l > 200 ? "var(--text)" : l > 120 ? "var(--muted)" : "var(--dim)";
 }
 const emo = s => s.replace(/(\p{Extended_Pictographic}️?)/gu, '<span class="em">$1</span>');
+// лінійні іконки вікна стиснення (замість емодзі); ті самі малює й звичайне вікно (_draw_icon)
+const OV_ICONS = {
+  play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
+  parts: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
+  balance: '<path d="M12 3v6M9 6l3 3 3-3M12 21v-6M9 18l3-3 3 3M4 12h16"/>',
+  cut: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/>',
+  shrink: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
+  video: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9v6l5-3z" fill="currentColor"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 15l-5-5-10 10"/>',
+  audio: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  warn: '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+};
+const ovIcon = (n, px) => OV_ICONS[n] ? `<svg class="oi" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${OV_ICONS[n]}</svg>` : "";
 function renderOverlay() {
   document.title = "DAC Overlay";
   document.body.classList.add("ov");
@@ -233,7 +247,7 @@ function renderOverlay() {
   const key = sc.screen + "|" + sc.buttons.map(b => b.id).join(",");
   const fresh = key !== OV_KEY; OV_KEY = key;
   let h = `<div class="ovc"><div class="hd" id="ovdrag"><div class="logo">${LOGO}</div><span class="label">AUTO-COMPRESS</span></div><div class="x" data-ov="esc">✕</div>`;
-  if (sc.badge) h += `<div class="el badge ${fresh ? "fadein" : ""}" style="left:${sc.badge.cx}px;top:${sc.badge.cy}px;width:${sc.badge.R * 2}px;height:${sc.badge.R * 2}px;font-size:${Math.round(sc.badge.R * .75)}px">${emo(esc(sc.badge.icon))}</div>`;
+  if (sc.badge) h += `<div class="el badge ${fresh ? "fadein" : ""}" style="left:${sc.badge.cx}px;top:${sc.badge.cy}px;width:${sc.badge.R * 2}px;height:${sc.badge.R * 2}px;font-size:${Math.round(sc.badge.R * .75)}px">${ovIcon(sc.badge.icon, Math.round(sc.badge.R * .95))}</div>`;
   if (sc.done) h += `<div class="el done ${fresh ? "pop" : ""}" style="left:${sc.done.cx}px;top:${sc.done.cy}px">✓</div>`;
   if (sc.ring) {
     const R = sc.ring.R, C = 2 * Math.PI * R, p = Math.max(0, Math.min(100, sc.ring.pct));
@@ -246,7 +260,7 @@ function renderOverlay() {
   const chips = sc.chips.slice().sort((a, b) => a.x1 - b.x1);
   for (let i = 0; i < chips.length; i++) {
     const c = chips[i];
-    h += `<div class="el chip ${c.hot ? "hot" : ""}" ${c.hot ? `data-ovchip="${esc(c.tag)}"` : ""} style="left:${c.x1}px;top:${c.cy}px;width:${c.x2 - c.x1}px;height:${c.h + 4}px;font-size:${c.size + 3}px">${emo(esc(c.t))}</div>`;
+    h += `<div class="el chip ${c.hot ? "hot" : ""}" ${c.hot ? `data-ovchip="${esc(c.tag)}"` : ""} style="left:${c.x1}px;top:${c.cy}px;width:${c.x2 - c.x1}px;height:${c.h + 4}px;font-size:${c.size + 3}px">${esc(c.t)}${ovIcon(c.ic, c.size + 5)}</div>`;
     const nx = chips[i + 1];
     if (nx && Math.abs(nx.cy - c.cy) < 2) h += `<div class="el arrow" style="left:${c.x2 + 9}px;top:${c.cy}px;width:${Math.max(4, nx.x1 - c.x2 - 18)}px"></div>`;
   }
@@ -257,7 +271,7 @@ function renderOverlay() {
   }
   if (sc.entry) h += `<div class="el entry" style="left:${sc.W / 2 - 20}px;top:${sc.entry.y}px"><input id="ovin" value="${esc(sc.entry.v)}" inputmode="decimal"></div>`;
   for (const b of sc.buttons)
-    h += `<button class="btn ${b.kind === "primary" ? "primary" : ""} ${fresh ? "fadein" : ""}" data-ovb="${b.id}" style="left:${b.cx}px;top:${b.cy}px;width:${b.w - (b.kind === "primary" ? 8 : 0)}px">${emo(esc(b.t))}</button>`;
+    h += `<button class="btn ${b.kind === "primary" ? "primary" : ""} ${fresh ? "fadein" : ""}" data-ovb="${b.id}" style="left:${b.cx}px;top:${b.cy}px;width:${b.w - (b.kind === "primary" ? 8 : 0)}px">${esc(b.t)}${ovIcon(b.ic, 15)}</button>`;
   if (sc.ac) h += `<div class="el ac" style="left:64px;right:64px;top:${sc.ac.y}px"><i style="width:${(sc.ac.f * 100).toFixed(1)}%"></i></div>`;
   h += `</div>`;
   const act_el = document.activeElement, typing = act_el && act_el.id === "ovin" && sc.entry;

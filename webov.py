@@ -139,7 +139,7 @@ def scene(ov):
                              "anchor": c.itemcget(item, "anchor"), "w": float(c.itemcget(item, "width") or 0)})
     for tag, b in ov._btns.items():
         out["buttons"].append({"id": tag, "t": b["text"], "cx": b["cx"], "cy": b["cy"], "w": b["w"],
-                               "kind": b["kind"]})
+                               "kind": b["kind"], "ic": b.get("icon")})
     out["chips"] = list(getattr(ov, "_w_chips", []))
     if ov._screen == "progress" and getattr(ov, "_ring", None):
         r = ov._ring
