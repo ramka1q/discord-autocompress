@@ -33,13 +33,15 @@ WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_NOREDIRECTIONBITMAP = 0x80, 0x08, 0x00200
 WM_DESTROY, WM_MOVE, WM_SIZE, WM_SETFOCUS, WM_CLOSE, WM_ERASEBKGND = 0x02, 0x03, 0x05, 0x07, 0x10, 0x14
 WM_RUN = 0x8001                                   # WM_APP + 1: виконати команди з черги
 HWND_TOPMOST = -1
-SWP_NOACTIVATE, SWP_SHOWWINDOW, SWP_HIDEWINDOW = 0x10, 0x40, 0x80
+SWP_NOACTIVATE, SWP_SHOWWINDOW = 0x10, 0x40
 
-# Edge за замовчуванням пригальмовує сховані сторінки — тоді вікно після Ctrl+V чекало б,
-# поки сторінка «прокинеться». Ті самі прапорці, що й раніше в окремого Edge.
+# Сторінка має бути повністю готова (намальована, зі шрифтами) ще до показу вікна. Інакше
+# рушій вважає сховане вікно «закритим іншими вікнами», не малює її, і після показу картка
+# з'являлась із запізненням і без тексту (перевірено на екрані). Тому вимикаємо пригальмовування
+# схованих сторінок і обчислення «закритості» вікна (CalculateNativeWinOcclusion).
 BROWSER_ARGS = ("--disable-background-timer-throttling --disable-renderer-backgrounding "
                 "--disable-backgrounding-occluded-windows --force-dark-mode "
-                "--disable-features=Translate,msSmartScreenProtection")
+                "--disable-features=Translate,msSmartScreenProtection,CalculateNativeWinOcclusion")
 
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
 user32.DefWindowProcW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
@@ -50,6 +52,7 @@ kernel32.SetEnvironmentVariableW.argtypes = [W.LPCWSTR, W.LPCWSTR]
 user32.SetWindowPos.argtypes = [W.HWND, W.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, W.UINT]
 user32.ShowWindow.argtypes = [W.HWND, ctypes.c_int]
 user32.IsWindow.argtypes = [W.HWND]
+user32.IsWindowVisible.argtypes = [W.HWND]
 user32.DestroyWindow.argtypes = [W.HWND]
 user32.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
 user32.GetClientRect.argtypes = [W.HWND, ctypes.POINTER(W.RECT)]
@@ -175,6 +178,7 @@ class Host:
         self.hwnd = None
         self.state = "starting"            # starting -> ready | failed | closed
         self.user_closed = False           # Alt+F4 по вікну: ховаємо, а не руйнуємо
+        self.on_screen = False             # False — «припарковане» за межами екрана, готове
         self.started = time.monotonic()
         self.ready_evt = threading.Event()
         self._ctl = self._wv = None
@@ -187,11 +191,24 @@ class Host:
         return self.state == "ready" and bool(self.hwnd) and bool(user32.IsWindow(self.hwnd))
 
     def place(self, x, y, w, h, show=True, activate=False):
-        fl = (SWP_SHOWWINDOW if show else SWP_HIDEWINDOW) | (0 if activate else SWP_NOACTIVATE)
+        if not show:
+            return self.hide()
+        self.on_screen = True
+        fl = SWP_SHOWWINDOW | (0 if activate else SWP_NOACTIVATE)
         self._post(lambda: user32.SetWindowPos(self.hwnd, W.HWND(HWND_TOPMOST), int(x), int(y), int(w), int(h), fl))
 
     def hide(self):
-        self._post(lambda: user32.ShowWindow(self.hwnd, 0))
+        self.on_screen = False
+        self._post(self._park)
+
+    def _park(self):
+        """«Сховати» = відсунути далеко за межі екрана, але НЕ ховати вікно (SW_HIDE).
+        Схованому вікну веб-рушій перестає малювати сторінку, і після Ctrl+V картка з'являлась
+        із запізненням і без тексту. Припаркована сторінка вже намальована — показ миттєвий
+        (перевірено на екрані: 0 мс). Анімацію місяця в цей час зупиняє сама сторінка (webui vis)."""
+        if self.hwnd:
+            user32.SetWindowPos(self.hwnd, None, -32000, -32000, 0, 0,
+                                0x0001 | 0x0004 | SWP_NOACTIVATE | SWP_SHOWWINDOW)   # NOSIZE | NOZORDER
 
     def close(self):
         if self.state != "failed":
@@ -242,6 +259,7 @@ class Host:
                     ctypes.windll.dwmapi.DwmSetWindowAttribute(W.HWND(hwnd), attr, ctypes.byref(v), 4)
             except Exception:
                 pass
+            self._park()                                     # готове, але поза екраном
             if self._cmds:
                 user32.PostMessageW(hwnd, WM_RUN, 0, 0)
             self._create_env()
@@ -356,7 +374,8 @@ class Host:
                 _vcall(self._ctl, 12, ctypes.c_int)(self._ctl, 0)   # фокус клавіатури — у сторінку
             return 0
         if msg == WM_CLOSE:
-            user32.ShowWindow(self.hwnd, 0)          # Alt+F4: вікно лишається готовим до наступного разу
+            self.on_screen = False
+            self._park()                             # Alt+F4: вікно лишається готовим до наступного разу
             self.user_closed = True
             return 0
         if msg == WM_ERASEBKGND:

@@ -440,7 +440,11 @@ async function pollLoop() {
 async function boot() {
   const [p, t] = (location.hash.slice(1) || "menu").split("/");
   if (p === "overlay") { document.title = "DAC Overlay"; document.body.classList.add("ov"); }
-  else document.title = { gallery: "Discord Auto-Compress", news: "Discord Auto-Compress" }[p] || "Discord Auto-Compress";
+  // шрифти вантажимо одразу: вікно стиснення готується заздалегідь без тексту, і текст першого
+  // екрана після Ctrl+V був невидимим, поки браузер довантажував шрифт
+  ["500 14px Manrope", "700 14px Manrope", "500 14px 'JetBrains Mono'", "700 14px 'JetBrains Mono'",
+   "italic 14px 'Instrument Serif'", "italic 14px 'Cormorant DAC'"].forEach(f => document.fonts.load(f).catch(() => {}));
+  if (p !== "overlay") document.title = { gallery: "Discord Auto-Compress", news: "Discord Auto-Compress" }[p] || "Discord Auto-Compress";
   PAGE = ["menu", "gallery", "news", "overlay"].includes(p) ? p : "menu";
   if (t) TAB = t;
   ST = await api("/api/state?page=" + PAGE); S = ST.S;

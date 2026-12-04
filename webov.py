@@ -65,6 +65,12 @@ def window(wait=6.0):
     return None
 
 
+def showing():
+    """Картку зараз видно на екрані (а не припарковано за його межами)."""
+    h = _st.get("host")
+    return bool(h and h.alive() and h.on_screen)
+
+
 def shutdown():
     """Закрити вікно стиснення зовсім (інша тема / вимкнули веб-дизайн)."""
     h = _st.get("host")

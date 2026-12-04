@@ -789,8 +789,8 @@ def _vis_watch(bridge):
         try:
             bridge.set_vis("main", _shown(_MAIN.get("hwnd")), watch=True)
             import webov
-            hv = webov._st.get("hwnd")
-            bridge.set_vis("ov", _shown(hv) or (bridge.overlay is not None and hv is None), watch=True)
+            # припарковане за екраном вікно стиснення формально «видиме» — питаємо webov
+            bridge.set_vis("ov", webov.showing() or (bridge.overlay is not None and not webov.alive()), watch=True)
         except Exception as e:
             dc_core.dlog("webui vis watch fail " + repr(e))
         time.sleep(0.5)
