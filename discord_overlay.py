@@ -1704,6 +1704,9 @@ class Watcher:
             return
         if not n:
             return
+        q = getattr(self, "q", None)
+        if q is not None:      # (черги ще нема — значить вікно ще й не готувалось, файли вже на місці)
+            q.put((None, "", 0, "webfiles", "webfiles"))    # підготувати вікно — у потоці Tk
         try:
             import changelog
             import re
@@ -1731,6 +1734,24 @@ class Watcher:
                 self._heal_restart = time.monotonic()
         except Exception as e:
             dc_core.dlog("self-heal version check failed: " + repr(e))
+
+    def _web_files_arrived(self):
+        """Оновлення щойно докачало файли. У нової установки саме так приходять WebView2Loader.dll
+        і дизайн Moon (інсталятор качає лише .py) — і часто вже ПІСЛЯ того, як програма спробувала
+        підготувати вікно стиснення. Тоді готуємо його зараз, один раз, а не чекаємо спроб сторожа
+        (через ліміт спроб друг бачив би запасне вікно до ~10 хв). Викликається в потоці Tk."""
+        try:
+            if not (themes.palette(THEME).get("mono") and self.cfg.get("web_ui", True) is not False):
+                return
+            import webov
+            if webov.alive() or webov.starting():
+                return
+            webov._st["fails"] = []
+            webov._st["gave_up"] = False
+            if webov.prelaunch(self):
+                dc_core.dlog("update brought new files -> preparing compress web window")
+        except Exception as e:
+            dc_core.dlog("web after update fail " + repr(e))
 
     def _heal_watch(self, tries=0):
         """Головний потік: чекаємо прапорець від _self_heal і перезапускаємось, коли вільно."""
@@ -2185,6 +2206,9 @@ class Watcher:
             self.root.after(120, self._poll_queue)
 
     def _handle_hit(self, hwnd, path, size, kind, mode):
+        if mode == "webfiles":
+            self._web_files_arrived()
+            return
         if mode == "gallery":
             self.open_gallery(hwnd)
             return
