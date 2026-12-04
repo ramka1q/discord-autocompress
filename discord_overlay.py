@@ -1682,6 +1682,7 @@ class Watcher:
             dc_core.dlog(f"mpv preload: {e!r}")
         # самолікування: якщо при запуску частина файлів прийшла іншої версії —
         # докачуємо їх з ОДНОГО коміту (діє лише у встановленій копії з маркером .autoupdate)
+        self.q = queue.Queue()           # (до самолікування: воно повідомляє через цю чергу)
         threading.Thread(target=self._self_heal, daemon=True).start()
         try:
             import appicon
@@ -1692,7 +1693,6 @@ class Watcher:
         self.root.withdraw()
         # будь-яка помилка в обробнику подій -> у журнал (у exe консолі немає, і вона губилась)
         self.root.report_callback_exception = self._tk_error
-        self.q = queue.Queue()
         self.overlay_open = False
         self.settings_win = None
         self.last_seq_self = 0
@@ -1710,7 +1710,11 @@ class Watcher:
         self.root.after(2500, self._prelaunch_overlay)
         self.root.after(15000, self._web_watchdog)
         if show_news:
-            self.root.after(1400, self.show_whats_new)
+            # «Що нового» — коли самолікування докачало файли (лаунчер у exe оновлює лише .py, тож
+            # сторінка цього вікна могла бути ще старою: друг бачив «film» / «check» замість значків).
+            # Не чекаємо довше 10 с (нема мережі / повільно) — тоді показуємо як є.
+            self._news_pending = True
+            self.root.after(10000, self._show_pending_news)
         # друзям без EffectCraft — один раз запропонувати його встановити (після «Що нового»)
         self.root.after(30000 if show_news else 8000, self._offer_effectcraft)
         # кнопка «Експорт у Discord» у EffectCraft: стежимо за папкою, куди вона рендерить
@@ -1718,6 +1722,57 @@ class Watcher:
         self.root.after(3000, self._heal_watch)
 
     def _self_heal(self):
+        """Обгортка: після докачування сповіщає потік Tk («healdone»), а якщо змінились файли
+        веб-вікон — просить перевідкрити вже відкриті (у них ще стара сторінка)."""
+        before = self._web_snapshot()
+        try:
+            self._self_heal_body()
+        finally:
+            try:
+                if self._web_snapshot() != before:
+                    self.q.put((None, "", 0, "webreload", "webreload"))
+            except Exception as e:
+                dc_core.dlog("web snapshot fail " + repr(e))
+            self.q.put((None, "", 0, "healdone", "healdone"))
+
+    @staticmethod
+    def _web_snapshot():
+        d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "webui")
+        snap = {}
+        try:
+            for n in os.listdir(d):
+                st = os.stat(os.path.join(d, n))
+                snap[n] = (st.st_size, st.st_mtime_ns)
+        except OSError:
+            pass
+        return snap
+
+    def _show_pending_news(self):
+        if getattr(self, "_news_pending", False):
+            self._news_pending = False
+            self.show_whats_new()
+
+    def _reload_web(self, tries=0):
+        """Самолікування замінило файли веб-вікон, а відкрите вікно (меню / «Що нового») ще
+        показує стару сторінку зі старим скриптом. Закриваємо веб-вікна й відкриваємо ту саму
+        сторінку знову — вже нову. Поки йде стиснення, вікно стиснення не чіпаємо (до хвилини)."""
+        if self.overlay_open:
+            if tries < 12:
+                self.root.after(5000, lambda: self._reload_web(tries + 1))
+            return
+        try:
+            import webui
+            h = webui._MAIN.get("hwnd")
+            page = webui._MAIN.get("page") if (h and webui._shown(h)) else None
+            dc_core.dlog(f"web files updated -> reopening web windows (visible page: {page})")
+            webui.close_all()
+            if page:
+                self.root.after(900, lambda: self._web(page))
+            self.root.after(1500, self._prelaunch_overlay)
+        except Exception as e:
+            dc_core.dlog("web reload fail " + repr(e))
+
+    def _self_heal_body(self):
         """Фонове оновлення на старті. Нові файли приходять, коли старий код уже
         завантажений, — тож якщо змінилась ВЕРСІЯ, програма сама перезапускається
         (коли нічого не стискає й редактор закритий). Інакше нова версія з'являлась
@@ -2308,6 +2363,12 @@ class Watcher:
             return
         if mode == "gallery":
             self.open_gallery(hwnd)
+            return
+        if mode == "webreload":
+            self._reload_web()
+            return
+        if mode == "healdone":
+            self._show_pending_news()
             return
         if mode == "ecexport":
             self._ec_export(path, size)
