@@ -444,9 +444,15 @@ class ExportWatch:
         if any(k[0] == key[0] for k in self._seen if k != key):
             return                                                  # цей файл уже віддали
         try:
-            dc_core.ffprobe_info(p)                                 # цілий відеофайл?
+            info = dc_core.ffprobe_info(p)                          # цілий відеофайл?
+            whole = info["duration"] > 0 and info["width"] > 0
         except Exception:
-            self._seen.discard(key)                                 # ще не дописаний — чекаємо далі
+            whole = False
+        if not whole:
+            # ffprobe_info не кидає виняток на битому файлі, а дає тривалість 0. Битий і вже ніким не
+            # відкритий файл = рендер обірвали (EffectCraft закрили посеред рендера) — не відправляємо
+            self._seen.discard(key)
+            dc_core.dlog(f"EFFECTCRAFT export not a whole video (render cut off?) {os.path.basename(p)}")
             return
         dc_core.dlog(f"EFFECTCRAFT export ready {os.path.basename(p)} {st.st_size / 1048576:.1f}MB")
         try:

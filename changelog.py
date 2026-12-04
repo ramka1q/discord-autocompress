@@ -12,6 +12,12 @@ replaced — версія, яка замінила це оновлення кр�
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.5.26", "date": "2026-12-04 15:13", "items": [
+        {"icon": "check", "tab": None,
+         "uk": ("Обірваний експорт не йде в Discord", "Якщо EffectCraft закрити посеред «Експорт у Discord», недороблений файл більше не вважається готовим і не кладеться в буфер обміну."),
+         "ru": ("Оборванный экспорт не уходит в Discord", "Если закрыть EffectCraft посреди «Экспорт в Discord», недоделанный файл больше не считается готовым и не кладётся в буфер обмена."),
+         "en": ("A cut-off export isn't sent to Discord", "If EffectCraft is closed in the middle of Export to Discord, the unfinished file is no longer treated as ready and isn't put on the clipboard.")},
+    ]},
     {"v": "3.5.25", "date": "2026-12-04 15:08", "items": [
         {"icon": "film", "tab": None,
          "uk": ("EffectCraft не зависає під час «Експорт у Discord»", "Раніше після кнопки вікно EffectCraft писало «Не відповідає», поки рендер не закінчиться: панель рендерила в самому вікні. Тепер рендер іде у фоні, як від звичайної кнопки Render, і EffectCraft можна далі користуватись. Готове відео, як і раніше, саме стискається й вставляється в Discord. Старі готові рядки експорту прибираються з Render Queue."),
