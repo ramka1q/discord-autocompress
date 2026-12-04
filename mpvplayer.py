@@ -32,7 +32,17 @@ Z_SIZE = 47250489             # скільки реально качається
 DLL_CRC32 = 3745875392
 _dl = {"state": "idle", "pct": 0}      # idle / running / done / failed
 _FMT_DOUBLE, _FMT_FLAG, _FMT_STRING = 5, 3, 1
+_EV_NONE, _EV_SHUTDOWN, _EV_START_FILE, _EV_PROP = 0, 1, 6, 22
 _dll = None
+
+
+class _Event(ctypes.Structure):
+    _fields_ = [("event_id", ctypes.c_int), ("error", ctypes.c_int),
+                ("reply_userdata", ctypes.c_uint64), ("data", ctypes.c_void_p)]
+
+
+class _EventProp(ctypes.Structure):
+    _fields_ = [("name", ctypes.c_char_p), ("format", ctypes.c_int), ("data", ctypes.c_void_p)]
 
 
 def _dl_dir():
@@ -67,6 +77,12 @@ def _load():
         d.mpv_command.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_char_p)]
         d.mpv_command_async.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_char_p)]
         d.mpv_get_property.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_void_p]
+        d.mpv_set_property_async.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_char_p,
+                                             ctypes.c_int, ctypes.c_void_p]
+        d.mpv_observe_property.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_char_p, ctypes.c_int]
+        d.mpv_wait_event.argtypes = [ctypes.c_void_p, ctypes.c_double]
+        d.mpv_wait_event.restype = ctypes.POINTER(_Event)
+        d.mpv_wakeup.argtypes = [ctypes.c_void_p]
         d.mpv_terminate_destroy.argtypes = [ctypes.c_void_p]
         d.mpv_error_string.restype = ctypes.c_char_p
         _dll = d
@@ -213,6 +229,43 @@ class Player:
         rc = d.mpv_initialize(self.h)
         if rc < 0:
             raise RuntimeError("mpv_initialize: " + d.mpv_error_string(rc).decode())
+        # Годинник без очікування (як у CapCut — один плавний годинник): mpv сам надсилає
+        # зміни time-pos / eof-reached, окремий потік їх забирає, а редактор лише читає
+        # останнє значення. Синхронний get чекає на ядро mpv і на розрізі гальмував до 110 мс.
+        self._lock = threading.Lock()
+        self._pos, self._eof = None, False
+        self._loads = self._started = 0          # скільки файлів відкрито / скільки реально стартувало
+        self._quit = False
+        d.mpv_observe_property(self.h, 1, b"time-pos", _FMT_DOUBLE)
+        d.mpv_observe_property(self.h, 2, b"eof-reached", _FMT_FLAG)
+        self._thr = threading.Thread(target=self._events, daemon=True)
+        self._thr.start()
+
+    def _events(self):
+        d, h = self.d, self.h
+        while not self._quit:
+            ev = d.mpv_wait_event(h, 1.0)
+            if not ev:
+                continue
+            e = ev.contents
+            if e.event_id == _EV_SHUTDOWN:
+                break
+            with self._lock:
+                if e.event_id == _EV_START_FILE:
+                    self._started += 1
+                    self._pos, self._eof = None, False
+                elif e.event_id == _EV_PROP and self._started >= self._loads and e.data:
+                    pr = ctypes.cast(e.data, ctypes.POINTER(_EventProp)).contents
+                    if pr.format == _FMT_DOUBLE and pr.data:
+                        v = ctypes.cast(pr.data, ctypes.POINTER(ctypes.c_double)).contents.value
+                    elif pr.format == _FMT_FLAG and pr.data:
+                        v = bool(ctypes.cast(pr.data, ctypes.POINTER(ctypes.c_int)).contents.value)
+                    else:
+                        v = None
+                    if e.reply_userdata == 1:
+                        self._pos = v
+                    elif e.reply_userdata == 2:
+                        self._eof = bool(v)
 
     # ---------------------------------------------------------- базове -- #
     def command(self, *args):
@@ -223,6 +276,17 @@ class Player:
         if isinstance(value, bool):
             value = "yes" if value else "no"
         return self.d.mpv_set_property_string(self.h, _b(name), _b(str(value)))
+
+    def set_async(self, name, value):
+        """Як set, але не чекає на ядро mpv (порядок команд зберігається)."""
+        if isinstance(value, bool):
+            value = "yes" if value else "no"
+        v = ctypes.c_char_p(_b(str(value)))
+        return self.d.mpv_set_property_async(self.h, 0, _b(name), _FMT_STRING, ctypes.byref(v))
+
+    def command_async(self, *args):
+        arr = (ctypes.c_char_p * (len(args) + 1))(*[_b(a) for a in args], None)
+        return self.d.mpv_command_async(self.h, 0, arr)
 
     def get_double(self, name):
         v = ctypes.c_double(0.0)
@@ -238,28 +302,47 @@ class Player:
     def load(self, path, start=0.0, end=None, lavfi=None, paused=True, mute=False):
         """Відкрити файл з позиції start (сек) — паузою або одразу граючи.
         lavfi — граф фільтрів у синтаксисі ffmpeg з [vid1]/[aid1] -> [vo]/[ao]."""
-        self.set("pause", paused)
-        self.set("lavfi-complex", lavfi or "")
-        self.set("mute", mute)
+        self.set_async("pause", paused)
+        self.set_async("lavfi-complex", lavfi or "")
+        self.set_async("mute", mute)
         opts = [f"start={start:.3f}"]
         if end is not None:
             opts.append(f"end={end:.3f}")
-        return self.command("loadfile", path, "replace", "-1", ",".join(opts))
+        with self._lock:
+            self._loads += 1                     # старі значення (попередній файл) — не рахуються
+            self._pos, self._eof = None, False
+        rc = self.command_async("loadfile", path, "replace", "-1", ",".join(opts))
+        if rc < 0:
+            with self._lock:
+                self._loads -= 1
+        return rc
 
     def play(self):
-        self.set("pause", False)
+        self.set_async("pause", False)
 
     def pause(self):
-        self.set("pause", True)
+        self.set_async("pause", True)
 
     def position(self):
+        """Точна позиція зараз (чекає на ядро mpv) — для паузи/перемотки, не для кожного кадру."""
         return self.get_double("time-pos")
+
+    def clock(self):
+        """(позиція, кінець файла) з останніх подій mpv — миттєво, без очікування."""
+        with self._lock:
+            return self._pos, self._eof
 
     def stop(self):
         self.command("stop")
 
     def close(self):
         if self.h:
+            self._quit = True
+            try:
+                self.d.mpv_wakeup(self.h)
+                self._thr.join(2.0)
+            except Exception:
+                pass
             try:
                 self.d.mpv_terminate_destroy(self.h)
             except Exception:

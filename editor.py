@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import zlib
 
 import tkinter as tk
 from tkinter import filedialog
@@ -581,9 +582,11 @@ class VideoEditor(tk.Toplevel):
         self._mpv_play_lav = None    # граф, який зараз грає (щоб зрозуміти «змінилась лише гучність»)
         self._ramp_gen = 0
         self._scr = None             # другий, легкий mpv: кадр на паузі ЗА повзунком (6–30 мс)
+        self._pool = []              # запасні mpv: наступні кліпи вже відкриті (безшовні розрізи)
+        self._ph_full_t = 0.0        # коли востаннє повністю перемальовували доріжку під час гри
         self._scr_win = None
         self._scr_src = None
-        self._scr_key = None
+        self._scr_key = None          # vf, що зараз стоїть у скраб-mpv
         self._scr_bad = set()
         self._scr_on = False
         self._prewarm_after = None
@@ -2728,7 +2731,7 @@ class VideoEditor(tk.Toplevel):
         if self._play_kind == "image":
             pos = self._play_start + (time.monotonic() - self._play_t0)
         elif self._mpv_mode:
-            t = self._mpv.position() if self._mpv else None
+            t, eof = self._mpv.clock() if self._mpv else (None, False)
             since = time.monotonic() - self._play_launch_t
             if t is None or t < 0:
                 if since > 2.0:                  # mpv не запустив (граф не прийнято) -> ffplay
@@ -2744,8 +2747,7 @@ class VideoEditor(tk.Toplevel):
                     pos = self._play_start           # ще не встиг перейти на нове місце
                 elif pos > self._play_start + 0.05:
                     self._mpv_started = True         # реально поїхало — тепер «кінець файла» правдивий
-            if (self._mpv_started and since > 0.3 and self._mpv
-                    and self._mpv.get_flag("eof-reached")):
+            if self._mpv_started and since > 0.05 and eof:
                 dc_core.dlog(f"MPV eof at pos={pos:.2f}")
                 return self._advance_or_stop()
         else:
@@ -2761,18 +2763,24 @@ class VideoEditor(tk.Toplevel):
                 pos = self._ffplay_pos
             else:
                 pos = self._play_start + (time.monotonic() - self._play_t0) * self._play_sp
-        if pos >= self._play_end - 0.02:
+        if pos >= self._play_end - (0.004 if self._mpv_mode else 0.02):
             if self._mpv_mode:
                 dc_core.dlog(f"MPV end of clip pos={pos:.2f} end={self._play_end:.2f}")
             return self._advance_or_stop()
         self.cur = min(self._play_src_dur, pos)
-        self._follow_playhead()
-        self._draw_track()
-        self._tick_id = self.after(80, self._play_progress)
+        now = time.monotonic()
+        if self._follow_playhead() or now - self._ph_full_t > 0.5 or not self._move_playhead():
+            self._ph_full_t = now
+            self._draw_track()
+        # кінець кліпа ловимо точно: до розрізу лишилось менше кадру — наступна перевірка саме тоді
+        left = (self._play_end - pos) / max(0.01, self._play_sp)
+        self._tick_id = self.after(max(1, min(15, int(left * 1000) - 5)), self._play_progress)
 
     def _advance_or_stop(self):
         """Кінець кліпа: авто-перехід на наступний (щоб переглянути ВЕСЬ монтаж) або стоп."""
         if self.sel + 1 < len(self.order):
+            if self._nx_swap():                   # наступний кліп уже відкритий — без паузи
+                return
             self.sel += 1
             p = self._sel_piece()
             self.cur = p["s"]
@@ -2811,6 +2819,8 @@ class VideoEditor(tk.Toplevel):
         if self._closed:
             return
         self._set_play_icon(False)
+        if getattr(self, "_panels_dirty", False):
+            self._req_draw()              # панелі — під кліп, на якому зупинились
         self._show_poster(self.cur)   # повертаємо статичний кадр на екран
 
     def _seek(self, t):
@@ -3506,11 +3516,31 @@ class VideoEditor(tk.Toplevel):
         self._set_playhead_lt(self._layout_total(), fast=False)
 
     def _follow_playhead(self):
-        """Під час відтворення доріжка сама їде за плейхедом (як у CapCut)."""
+        """Під час відтворення доріжка сама їде за плейхедом (як у CapCut). True — прокрутили."""
         x = self._x_of(self._playhead_montage_t())
         if x > self.TW - 30 or x < LX:
             self._scroll += x - (LX + (self.TW - LX) * 0.15)
             self._clamp_scroll(self._pps())
+            return True
+        return False
+
+    def _move_playhead(self):
+        """Під час гри: зсуваємо лише голівку і час (а не перемальовуємо всю доріжку щокадру).
+        False — голівки на канвасі нема (треба повна перемальовка)."""
+        c = self.tl
+        try:
+            if not c.find_withtag("ph"):
+                return False
+            x = self._x_of(self._playhead_montage_t())
+            dx = x - (self._playhead_x or x)
+            if abs(dx) > 0.01:
+                c.move("ph", dx, 0)
+                self._playhead_x = x
+            self.time_lbl.config(text=f"{self._fmt_tc(self._playhead_montage_t())}"
+                                      f"  /  {self._fmt_tc(self._layout_total())}")
+        except (tk.TclError, AttributeError, TypeError):
+            return False
+        return True
 
     # ------------------------------------------------- малювання таймлайна --- #
     def _draw_track(self):
@@ -3551,6 +3581,12 @@ class VideoEditor(tk.Toplevel):
         except (tk.TclError, AttributeError):
             pass
         self._update_tools()
+        if self.playing:
+            # під час гри панелі (властивості кліпа, медіа) не перебудовуємо: на кожному розрізі це
+            # ~0.3 с роботи, і картинка стояла. Оновляться одразу після паузи.
+            self._panels_dirty = True
+            return
+        self._panels_dirty = False
         if self._insp:
             self._insp.sync()
         if getattr(self, "_media", None) is not None:
@@ -4192,9 +4228,9 @@ class VideoEditor(tk.Toplevel):
         self._playhead_x = x
         if x < LX - 1 or x > W + 1:
             return
-        c.create_line(x, RUL_H - 4, x, SB_Y - 4, fill=C_PLAY, width=2)
+        c.create_line(x, RUL_H - 4, x, SB_Y - 4, fill=C_PLAY, width=2, tags="ph")
         c.create_polygon(x - 6, 3, x + 6, 3, x + 6, RUL_H - 11, x, RUL_H - 4, x - 6, RUL_H - 11,
-                         fill=C_PLAY, outline="")
+                         fill=C_PLAY, outline="", tags="ph")
         if self._mode == "ph":                     # час біля голівки, поки тягнеш
             lab = self._fmt_tc(self._playhead_montage_t())
             bx = x + 10 if x + 84 < W else x - 84
@@ -5161,7 +5197,7 @@ class VideoEditor(tk.Toplevel):
             acc += self._gapof(q) + (q["e"] - q["s"]) / q["speed"]
         return acc + self._gapof(self.pieces[self.order[slot]])
 
-    def _play_graph(self, piece, start, gain=True):
+    def _play_graph(self, piece, start, gain=True, slot=None):
         """(-vf, -af|None, a_ok) для ffplay: швидкість, колір, масштаб, фейди, накладки,
         тексти і додані звуки — на тому ж часі, що й у готовому файлі."""
         sp = piece["speed"]
@@ -5170,7 +5206,7 @@ class VideoEditor(tk.Toplevel):
         off = (start - piece["s"]) / sp                 # скільки кліпа вже «пройдено»
         cdur = (piece["e"] - piece["s"]) / sp
         rem = cdur - off
-        m0 = self._clip_layout_start(self.sel) + off     # монтажний час старту відтворення
+        m0 = self._clip_layout_start(self.sel if slot is None else slot) + off   # монтажний час старту
         chain = [self._vspeed(piece, start), self._transform_vf(piece, cw, ch)]
         self._uidn += 1
         anim = fx.anim_vf(piece, cw, ch, 30, cdur, off, self._uidn)
@@ -5278,6 +5314,7 @@ class VideoEditor(tk.Toplevel):
                 m.set(k, v)
             self._mpv = m
             dc_core.dlog("MPV ready")
+            self._nx_init(mpvplayer)
             self._scr_init(mpvplayer)
             self._mpv_prewarm()
         except Exception as e:
@@ -5285,6 +5322,164 @@ class VideoEditor(tk.Toplevel):
             self._mpv = None
             self._mpv_failed = True
         return self._mpv
+
+    # ---- безшовні розрізи (як у CapCut — декодування наперед) ----
+    # Два запасні mpv заздалегідь відкривають ДВА наступні кліпи (з усіма ефектами) і стоять на
+    # паузі на їхньому першому кадрі — і під час гри, і на паузі. Кліпу треба ~0.3–0.7 с, щоб
+    # підготуватись (декодування від ключового кадру), тож запас у два кліпи покриває й короткі
+    # кліпи бітового монтажу. На розрізі програвачі міняються місцями: новий знімається з паузи,
+    # його вікно стає на місце старого — без перевідкриття файла і без зупинки.
+    NX_DECKS = 2
+
+    def _nx_init(self, mpvplayer):
+        self._pool = []
+        for _ in range(self.NX_DECKS):
+            try:
+                host = tk.Frame(self.video, bg="black", highlightthickness=0, bd=0)
+                win = self.video.create_window(-20000, -20000, anchor="nw", window=host,
+                                               width=self.VW, height=self.VH)
+                self.update_idletasks()
+                m = mpvplayer.Player(host.winfo_id())
+                for k, v in (("audio-stream-silence", "yes"), ("audio-buffer", "0.05"), ("audio-wait-open", "0")):
+                    m.set(k, v)
+                self._pool.append({"m": m, "host": host, "win": win, "live": None, "g": None, "af": False,
+                                   "key": None})
+            except Exception as e:
+                dc_core.dlog("MPV spare deck init fail " + repr(e))
+                break
+        if self._pool:
+            self.after(900, self._nx_warm)
+
+    def _nx_warm(self):
+        """Як і в головного: один раз «будимо» звук запасних програвачів беззвучно."""
+        if self._closed or not self.order or not self._pool or getattr(self, "_nx_warmed", False):
+            return
+        if self.playing:                         # не заважаємо грі — спробуємо пізніше
+            self.after(1500, self._nx_warm)
+            return
+        try:
+            src = self._src(self._sel_piece())
+        except Exception:
+            return
+        if src["kind"] != "video" or not src["has_audio"]:
+            return
+        self._nx_warmed = True
+        for d in self._pool:
+            try:
+                d["m"].load(src["path"], start=0.0, paused=False, mute=True)
+                d["key"] = None
+            except Exception:
+                pass
+
+        def back():
+            for d in self._pool:
+                try:
+                    d["m"].pause()
+                    d["m"].set("mute", False)
+                except Exception:
+                    pass
+                d["key"] = None
+            self._nx_prepare()
+        self.after(300, back)
+
+    def _out_end(self, piece, start):
+        """Де mpv має зупинитись (його час): рівно кінець кліпа, з урахуванням швидкості."""
+        return start + max(0.05, (piece["e"] - start) / max(0.01, piece["speed"]))
+
+    def _nx_spec(self, slot):
+        """(ключ, файл, граф) для першого кадру кліпа slot або None (фото, лише звук, збій)."""
+        p = self.pieces[self.order[slot]]
+        if self._src(p)["kind"] != "video":
+            return None
+        keep = self._spec_live
+        try:
+            spec = self._mpv_spec(p, p["s"], slot=slot)
+            live = self._spec_live
+        except Exception as e:
+            dc_core.dlog("MPV next spec fail " + repr(e))
+            return None
+        finally:
+            self._spec_live = keep
+        if spec is None or spec[2]:
+            return None
+        return (slot, self._edit_gen, bool(self._rec), spec[1], live), spec[0], spec[1]
+
+    def _nx_prepare(self):
+        """Відкрити наступні кліпи (sel+1, sel+2) у запасних програвачах, якщо ще не відкриті."""
+        if not self._pool or self._mpv is None or self._mpv_bad or self._closed or self.busy:
+            return
+        want = []
+        for slot in range(self.sel + 1, min(len(self.order), self.sel + 1 + len(self._pool))):
+            sp = self._nx_spec(slot)
+            if sp:
+                want.append(sp)
+        keys = [w[0] for w in want]
+        for key, path, lav in want:
+            if any(d["key"] == key for d in self._pool):
+                continue                          # уже стоїть напоготові
+            free = next((d for d in self._pool if d["key"] not in keys), None)
+            if free is None:
+                return
+            p = self.pieces[self.order[key[0]]]
+            m, live = free["m"], key[4]
+            try:
+                if live != free["live"] or not free["af"]:
+                    m.set("af", fx.live_gain_af(live) if live is not None else "")
+                    free["live"], free["af"] = live, True
+                    free["g"] = None if live is None else fx.live_stage(live)
+                m.load(path, start=p["s"], lavfi=lav, paused=True, mute=bool(self._rec),
+                       end=self._out_end(p, p["s"]))
+            except Exception as e:
+                dc_core.dlog("MPV next load fail " + repr(e))
+                free["key"] = None
+                continue
+            free["key"] = key
+            dc_core.dlog(f"MPV clip {key[0]} pre-opened")
+
+    def _nx_swap(self):
+        """Розріз: запасний програвач (вже на першому кадрі наступного кліпа) стає головним."""
+        slot = self.sel + 1
+        if not self._pool or not self.playing or not self._mpv_mode or slot >= len(self.order):
+            return False
+        d = next((d for d in self._pool if d["key"] and d["key"][0] == slot
+                  and d["key"][1] == self._edit_gen and d["key"][2] == bool(self._rec)), None)
+        if d is None:
+            return False
+        key = d["key"]
+        p = self.pieces[self.order[slot]]
+        src = self._src(p)
+        try:
+            d["m"].play()
+        except Exception:
+            return False
+        old_m, old_host, old_win = self._mpv, self._mpv_host, self._mpv_win
+        old_live = (self._mpv_live, self._mpv_live_g, getattr(self, "_mpv_af_set", False))
+        self._mpv, self._mpv_host, self._mpv_win = d["m"], d["host"], d["win"]
+        self._mpv_live, self._mpv_live_g, self._mpv_af_set = d["live"], d["g"], d["af"]
+        d["m"], d["host"], d["win"] = old_m, old_host, old_win
+        d["live"], d["g"], d["af"] = old_live
+        d["key"] = None
+        self._mpv_show()                          # нове вікно — на місце, старе — геть
+        try:
+            self.video.coords(old_win, -20000, -20000)
+            old_m.pause()
+        except Exception:
+            pass
+        self.sel = slot
+        self.cur = p["s"]
+        self._play_kind, self._play_src_dur = src["kind"], src["dur"]
+        self._play_start, self._play_end, self._play_sp = p["s"], p["e"], p["speed"]
+        self._play_t0 = self._play_launch_t = time.monotonic()
+        self._mpv_started = False
+        self._mpv_play_lav = key[3]
+        self._mpv_key = None
+        self._mpv_resume = None
+        self._mpv_audio_only = False
+        dc_core.dlog(f"MPV cut -> clip {slot} (seamless)")
+        self._redraw()
+        self._tick_id = self.after(15, self._play_progress)
+        self.after(30, self._nx_prepare)          # звільнений програвач — під кліп, що після наступного
+        return True
 
     # ---- скраб на паузі: окремий mpv без звуку, точний кадр за 6–30 мс ----
     def _scr_init(self, mpvplayer):
@@ -5296,7 +5491,9 @@ class VideoEditor(tk.Toplevel):
             # вимкнене вікно не забирає мишу: кліки по відео йдуть у канвас, як і раніше
             _u32.EnableWindow(ctypes.c_void_p(self._scr_host.winfo_id()), False)
             m = mpvplayer.Player(self._scr_host.winfo_id())
-            for k, v in (("audio", "no"), ("hr-seek", "yes"), ("hr-seek-framedrop", "yes"),
+            # auto-copy-safe: кадр декодує відеокарта, але він повертається в пам'ять — інакше
+            # mpv мовчки ігнорує фільтри (масштаб/обрізка/колір/тексти) на кадрі паузи
+            for k, v in (("audio", "no"), ("hwdec", "auto-copy-safe"), ("hr-seek", "yes"), ("hr-seek-framedrop", "yes"),
                          ("demuxer-max-back-bytes", "150MiB")):
                 m.set(k, v)
             self._scr = m
@@ -5313,9 +5510,34 @@ class VideoEditor(tk.Toplevel):
             except tk.TclError:
                 pass
 
+    def _scr_vf(self, p, t):
+        """Ланцюжок кадру на паузі для скраб-mpv: кліп + колір + фейд кліпа + тексти в цю мить
+        (так само, як малює постер ffmpeg, лише без перезапуску процесу)."""
+        cw, ch = self._pcw, self._pch
+        vf = self._transform_vf(p, cw, ch)
+        cst = fx.kf_color_static(p, t)
+        if cst:
+            vf += "," + cst
+        cd = (p["e"] - p["s"]) / p["speed"]
+        fa = fx.alpha_factor((t - p["s"]) / p["speed"], cd,
+                             fx.g(p, "fin"), fx.g(p, "fout")) * max(0.0, min(1.0, float(fx.g(p, "opa"))))
+        if fa < 0.999:
+            k = fx.num(fa)
+            vf += f",colorchannelmixer=rr={k}:gg={k}:bb={k}"
+        mt = self._playhead_montage_t()
+        for tx in self._active_texts(mt):
+            # ім'я файла — від вмісту: змінився текст -> змінився і граф, mpv перемалює кадр
+            name = "s%08x" % (zlib.crc32(fx.clean_text(tx["text"]).encode("utf-8")) & 0xffffffff)
+            tf = os.path.join(self._tmp, f"txt_{name}.txt")
+            if not os.path.exists(tf):
+                fx.write_text_file(tx, self._tmp, name)
+            a = fx.alpha_factor(mt - tx["at"], tx["dur"], tx.get("fin", 0), tx.get("fout", 0))
+            vf += "," + fx.drawtext(tx, cw, ch, self._font, tf, alpha_mul=a, local=mt - tx["at"])
+        return vf
+
     def _scr_to(self, t):
-        """Миттєвий кадр на паузі через легкий mpv. False — цей випадок малює звичайний постер
-        (накладки/тексти/фейд у цю мить, фото, режим рамки трансформації)."""
+        """Миттєвий кадр на паузі через легкий mpv (з текстами й фейдом). False — цей випадок
+        малює звичайний постер ffmpeg (накладки в цю мить, фото, режим рамки трансформації)."""
         m = self._scr
         if m is None or self.playing or self._closed or self.busy or not self.order:
             return self._scr_hide() or False
@@ -5324,33 +5546,29 @@ class VideoEditor(tk.Toplevel):
         if src["kind"] != "video" or self._tf_on or fx.g(p, "novideo"):
             return self._scr_hide() or False
         mt = self._playhead_montage_t()
-        if self._active_texts(mt) or any(o["at"] - 0.001 <= mt <= o["at"] + o["e"] - o["s"] + 0.001
-                                         for o in self.ovls):
+        if any(o["at"] - 0.001 <= mt <= o["at"] + o["e"] - o["s"] + 0.001 for o in self.ovls):
             return self._scr_hide() or False
-        cd = (p["e"] - p["s"]) / p["speed"]
-        if fx.alpha_factor((t - p["s"]) / p["speed"], cd, fx.g(p, "fin"), fx.g(p, "fout")) < 0.999:
+        try:
+            vf = self._scr_vf(p, t)
+        except Exception as e:
+            dc_core.dlog("SCRUB vf fail " + repr(e))
             return self._scr_hide() or False
-        key = (self.sel, self._edit_gen, self._pcw, self._pch, self._bgmode)
-        if key in self._scr_bad:
+        if vf in self._scr_bad:
             return self._scr_hide() or False
         try:
             fresh = self._scr_src != src["path"]
             if fresh:
                 m.load(src["path"], start=t, paused=True)
                 self._scr_src = src["path"]
-            if key != self._scr_key or fx.kf_color_static(p):
-                vf = self._transform_vf(p, self._pcw, self._pch)
-                cst = fx.kf_color_static(p, t)
-                if cst:
-                    vf += "," + cst
-                try:
-                    m.set("vf", f"lavfi=[{vf}]")
-                except Exception:
-                    self._scr_bad.add(key)
+            if vf != self._scr_key:
+                # %довжина% — лапки mpv, що витримують будь-які символи графа (] , : у шляхах)
+                if m.set("vf", "lavfi=%%%d%%%s" % (len(vf.encode("utf-8")), vf)) < 0:
+                    self._scr_bad.add(vf)
                     m.set("vf", "")
                     self._scr_key = None
+                    dc_core.dlog("SCRUB vf rejected -> poster")
                     return self._scr_hide() or False
-                self._scr_key = key
+                self._scr_key = vf
             if not fresh:
                 m.command("seek", f"{t:.3f}", "absolute+exact")
         except Exception as e:
@@ -5379,11 +5597,12 @@ class VideoEditor(tk.Toplevel):
             except tk.TclError:
                 pass
 
-    def _mpv_spec(self, piece, start):
-        """(файл, граф для mpv, лише_звук) або None, якщо грати mpv нічого не треба."""
+    def _mpv_spec(self, piece, start, slot=None):
+        """(файл, граф для mpv, лише_звук) або None, якщо грати mpv нічого не треба.
+        slot — котрий кліп монтажу (за замовчуванням вибраний); для наступного кліпа — slot+1."""
         src = self._src(piece)
         sp = piece["speed"]
-        m0 = self._clip_layout_start(self.sel) + (start - piece["s"]) / sp
+        m0 = self._clip_layout_start(self.sel if slot is None else slot) + (start - piece["s"]) / sp
         rem = max(0.1, (piece["e"] - start) / sp)
 
         def sounds(base):
@@ -5400,7 +5619,7 @@ class VideoEditor(tk.Toplevel):
         # під час програвання плавно, без перезапуску (як на SlowWave)
         live = src["kind"] == "video" and src["has_audio"] and not self._snd_play_parts(m0, rem)[1]
         self._spec_live = (0.0 if piece["mute"] else fx.g(piece, "vol")) if live else None
-        vf, af, a_ok = self._play_graph(piece, start, gain=not live)
+        vf, af, a_ok = self._play_graph(piece, start, gain=not live, slot=slot)
         lav = vf.replace("[in]", "[vid1]", 1).replace("[out]", "[vo]")
         if a_ok and af:
             lav += ";" + af.replace("[in]", "[aid1]", 1).replace("[out]", "[ao]")
@@ -5439,7 +5658,7 @@ class VideoEditor(tk.Toplevel):
             else:
                 dc_core.dlog(f"MPV start: load at {start:.2f} (prepared={self._mpv_key and self._mpv_key[:3]})")
                 m.load(path, start=0.0 if audio_only else start, lavfi=lav, paused=False,
-                       mute=bool(self._rec))
+                       mute=bool(self._rec), end=None if audio_only else self._out_end(piece, start))
         except Exception as e:
             dc_core.dlog("MPV start fail " + repr(e))
             return False
@@ -5449,6 +5668,7 @@ class VideoEditor(tk.Toplevel):
         self._mpv_started = False
         self._mpv_audio_only = audio_only
         self._mpv_play_lav = lav
+        self.after(1, self._nx_prepare)         # наступні кліпи — одразу в запасні програвачі
         self._ffplay = None
         self._play_fx = True
         self._play_sp = piece["speed"]
@@ -5536,6 +5756,7 @@ class VideoEditor(tk.Toplevel):
         self._play_t0 = self._play_launch_t = time.monotonic()
         self._set_play_icon(True)
         self._play_progress()
+        self.after(1, self._nx_prepare)
         return True
 
     def _mpv_schedule_prewarm(self):
@@ -5571,11 +5792,13 @@ class VideoEditor(tk.Toplevel):
             return
         try:
             self._mpv_set_live(self._spec_live)
-            m.load(path, start=0.0 if audio_only else start, lavfi=lav, paused=True, mute=bool(self._rec))
+            m.load(path, start=0.0 if audio_only else start, lavfi=lav, paused=True, mute=bool(self._rec),
+                   end=None if audio_only else self._out_end(p, start))
         except Exception:
             return
         dc_core.dlog(f"MPV prepare at {start:.2f} gen={self._edit_gen}")
         self._mpv_key = key
+        self._nx_prepare()                      # і наступні кліпи — щоб ▶ ішов без зупинок на розрізах
         self._mpv_resume = None
         if not self._mpv_warmed:
             self.after(400, self._mpv_warm)
@@ -6726,6 +6949,12 @@ class VideoEditor(tk.Toplevel):
             except Exception:
                 pass
             self._scr = None
+        for d in self._pool:
+            try:
+                d["m"].close()
+            except Exception:
+                pass
+        self._pool = []
         if self._rec:                  # запис голосу — зупиняємо ffmpeg мікрофона
             try:
                 self._rec["proc"].kill()
