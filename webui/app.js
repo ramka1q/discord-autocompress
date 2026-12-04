@@ -59,6 +59,7 @@ const PAGES = {
       <div class="label dim" style="margin:18px 0 8px">${esc(T("st_editor_app"))}</div>
       ${seg("editor_app", [["builtin", T("ed_app_ours")], ["effectcraft", "EffectCraft"]])}
       <div class="btns" style="margin-top:12px"><span class="muted" style="flex:1">${esc(ST.effectcraft ? T("ec_found", { p: ST.effectcraft }) : T("ec_missing"))}</span>
+      ${ST.effectcraft ? "" : `<button class="btn sm primary" data-do="install_effectcraft">${esc(T("ec_install_btn"))}</button>`}
       <button class="btn sm" data-do="pick_effectcraft">${esc(T("ec_pick"))}</button></div>`);
     h += card(T("limit_title"), T("st_limit_sub"), seg("target_mb", [[20, "20 " + T("unit_mb"), T("lim_free")], [25, "25 " + T("unit_mb"), ""],
       [50, "50 " + T("unit_mb"), T("lim_basic")], [500, "500 " + T("unit_mb"), T("lim_nitro")]]));

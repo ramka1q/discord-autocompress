@@ -200,6 +200,9 @@ class Bridge:
         except Exception:
             return ""
 
+    def act_install_effectcraft(self, a):
+        self.on_tk(lambda: self.w.open_effectcraft_setup())
+
     def act_pick_effectcraft(self, a):
         def pick():
             from tkinter import filedialog

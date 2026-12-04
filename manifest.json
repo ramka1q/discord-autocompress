@@ -6,6 +6,7 @@
     "wv2.py",
     "icons.py",
     "effectcraft.py",
+    "effectcraft_ui.py",
     "WebView2Loader.dll",
     "webui.py",
     "webui/moon.js",

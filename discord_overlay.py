@@ -1711,6 +1711,8 @@ class Watcher:
         self.root.after(15000, self._web_watchdog)
         if show_news:
             self.root.after(1400, self.show_whats_new)
+        # друзям без EffectCraft — один раз запропонувати його встановити (після «Що нового»)
+        self.root.after(30000 if show_news else 8000, self._offer_effectcraft)
         self.root.after(3000, self._heal_watch)
 
     def _self_heal(self):
@@ -1799,6 +1801,31 @@ class Watcher:
     def _tk_error(exc, val, tb):
         import traceback
         dc_core.dlog("TK CALLBACK ERROR: " + "".join(traceback.format_exception(exc, val, tb)))
+
+    def _offer_effectcraft(self):
+        try:
+            import effectcraft
+            if self.cfg.get("ec_offer_at", 0) > time.time() or effectcraft.find(self.cfg):
+                return
+        except Exception as e:
+            dc_core.dlog("EFFECTCRAFT offer check fail " + repr(e))
+            return
+        if self.overlay_open:                 # стискає / редактор відкритий — не заважаємо
+            self.root.after(60000, self._offer_effectcraft)
+            return
+        self.open_effectcraft_setup(remind=True)
+
+    def open_effectcraft_setup(self, remind=False):
+        """Вікно встановлення EffectCraft (пропозиція на старті або кнопка в меню)."""
+        try:
+            import effectcraft_ui
+
+            def save(ch):
+                self._on_settings_save(effectcraft_ui.merged(self.cfg, ch))
+            effectcraft_ui.show(self.root, self.cfg, LANG, THEME, save, remind=remind)
+        except Exception as e:
+            import traceback
+            dc_core.dlog("EFFECTCRAFT setup window FAILED: " + repr(e) + "\n" + traceback.format_exc())
 
     def show_whats_new(self):
         if self._web("news"):

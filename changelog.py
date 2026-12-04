@@ -12,6 +12,12 @@ replaced — версія, яка замінила це оновлення кр�
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.5.22", "date": "2026-12-04 14:17", "items": [
+        {"icon": "download", "tab": "general",
+         "uk": ("EffectCraft встановлюється сам", "Якщо EffectCraft ще не встановлений, програма один раз запропонує його поставити. Натискаєш «Встановити», вибираєш папку, і програма сама скачує з офіційної сторінки на GitHub EffectCraft і лаунчер ArtCraft (через нього EffectCraft оновлюється), перевіряє файли, встановлює і вибирає EffectCraft як редактор. Windows один раз попросить дозволу. «Не зараз» нагадає через 3 дні, а встановити можна будь-коли кнопкою в меню (Загальне → Редактор відео)."),
+         "ru": ("EffectCraft устанавливается сам", "Если EffectCraft ещё не установлен, программа один раз предложит его поставить. Нажимаешь «Установить», выбираешь папку, и программа сама скачивает с официальной страницы на GitHub EffectCraft и лаунчер ArtCraft (через него EffectCraft обновляется), проверяет файлы, устанавливает и выбирает EffectCraft как редактор. Windows один раз попросит разрешения. «Не сейчас» напомнит через 3 дня, а установить можно в любой момент кнопкой в меню (Общее → Редактор видео)."),
+         "en": ("EffectCraft installs itself", "If EffectCraft isn't installed yet, the app offers to install it once. Click Install, pick a folder, and the app downloads EffectCraft and the ArtCraft launcher (EffectCraft updates through it) from their official GitHub page, checks the files, installs them and sets EffectCraft as your editor. Windows asks for permission once. Not now reminds you in 3 days, and you can install any time with the button in the menu (General → Video editor).")},
+    ]},
     {"v": "3.5.21", "date": "2026-12-04 13:09", "items": [
         {"icon": "edit", "tab": "general",
          "uk": ("EffectCraft замість нашого редактора", "У меню (Загальне → Редактор відео) з'явився перемикач «Наш / EffectCraft». Якщо вибрано EffectCraft, кнопка «Відкрити редактор», «Мої монтажі» і «Обрізати» у вікні стиснення відкривають EffectCraft, а відео одразу імпортується в нього з готовою композицією. Програма знаходить EffectCraft сама. Якщо не знайшла, можна вказати effectcraft.exe вручну, а доти відкривається наш редактор."),

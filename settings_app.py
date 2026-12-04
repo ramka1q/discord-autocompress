@@ -509,6 +509,7 @@ class SettingsApp:
             self._ec_lbl.pack(side="left")
             self._btn(erow, self.T("ec_pick"), self._pick_effectcraft, primary=False, small=True)\
                 .pack(side="right")
+            self._ec_inst = self._btn(erow, self.T("ec_install_btn"), self._install_effectcraft, small=True)
             self._refresh_ec_lbl()
 
         c = self._card(f, self.T("limit_title"), self.T("st_limit_sub"))
@@ -1022,8 +1023,27 @@ class SettingsApp:
             import effectcraft
             p = effectcraft.find(self.cfg)
             self._ec_lbl.config(text=self.T("ec_found", p=p) if p else self.T("ec_missing"))
+            if p:
+                self._ec_inst.pack_forget()
+            else:
+                self._ec_inst.pack(side="right", padx=(0, 8))
         except Exception:
             pass
+
+    def _install_effectcraft(self):
+        import effectcraft_ui
+
+        def save(ch):
+            self.cfg = effectcraft_ui.merged(self._collect(), ch)
+            try:
+                self.on_save(self.cfg)
+            except Exception:
+                pass
+            if ch.get("editor_app"):
+                self.v_edapp.set(ch["editor_app"])
+            self._refresh_ec_lbl()
+        effectcraft_ui.show(self.win, self.cfg, self.cfg.get("lang", "en"), self.cfg.get("theme", "mono"), save,
+                            remind=False)
 
     def _pick_effectcraft(self):
         p = filedialog.askopenfilename(parent=self.win, title=self.T("ec_pick"),
