@@ -790,8 +790,6 @@ def _vis_watch(bridge):
             bridge.set_vis("main", _shown(_MAIN.get("hwnd")), watch=True)
             import webov
             hv = webov._st.get("hwnd")
-            if not hv and webov._st.get("proc"):
-                hv = webov._find()
             bridge.set_vis("ov", _shown(hv) or (bridge.overlay is not None and hv is None), watch=True)
         except Exception as e:
             dc_core.dlog("webui vis watch fail " + repr(e))
@@ -843,10 +841,7 @@ def close_all():
             pass
     try:
         import webov
-        p = webov._st.get("proc")
-        if p and p.poll() is None:
-            p.terminate()
-        webov._st["hwnd"] = None
+        webov.shutdown()
     except Exception:
         pass
     _MAIN["hwnd"] = None

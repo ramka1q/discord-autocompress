@@ -333,21 +333,18 @@ class Overlay(tk.Toplevel):
         self.canvas.bind("<ButtonRelease-1>", self._btn_release)
         self.bind("<Escape>", lambda e: self._esc())
 
-        # веб-дизайн: те саме вікно, але показує його Edge (живий місяць, справжнє скло)
+        # веб-дизайн: те саме вікно, але показує його веб-сторінка (живий місяць, справжнє скло)
         self._mirror = None
         try:
             if ui.is_mono(self.P) and watcher is not None and cfg.get("web_ui", True) is not False:
                 import webov
-                import webui
                 if webov.window(wait=0.05):
                     self._attach_web(watcher)
-                elif webov._st.get("gave_up"):
-                    pass      # сторінка оверлея не вантажиться на цьому ПК — одразу звичайне вікно
+                elif webov._st.get("gave_up") or not webov.prelaunch(watcher):
+                    pass      # веб-вікно на цьому ПК не працює — одразу звичайне вікно
                 else:
-                    webov.close_stuck()      # не плодимо ще одне зависле «127.0.0.1»
-                    # веб-вікна нема (його закрив Edge / сон ПК): запускаємо і чекаємо до 4 с,
+                    # веб-вікно ще готується (щойно запуск програми / після збою): чекаємо до 6 с,
                     # а не показуємо одразу запасне Tk-вікно (воно виглядало «криво»)
-                    webov.prelaunch(watcher)
                     self._web_wait = time.monotonic()
                     self.attributes("-alpha", 0.0)
                     self.geometry(f"{self.W}x{self.H}+-32000+-32000")
@@ -1892,33 +1889,29 @@ class Watcher:
             dc_core.dlog("close stale web fail " + repr(e))
 
     def _web_watchdog(self):
-        """Кожні 10 с: сховане веб-вікно стиснення живе? Ні (Edge закрив, сон ПК) — тихо
-        запускаємо знову, щоб Ctrl+V завжди відкривав нормальне вікно одразу."""
+        """Кожні 10 с: сховане веб-вікно стиснення готове? Ні (впав веб-процес) — тихо
+        готуємо знову, щоб Ctrl+V завжди відкривав нормальне вікно одразу."""
         try:
             if (themes.palette(THEME).get("mono") and self.cfg.get("web_ui", True) is not False
                     and not self.overlay_open):
                 import webov
                 st = webov._st
                 now = time.monotonic()
-                recent = now - float(st.get("launched") or 0.0) < 15.0
-                if webov._find():
+                if webov.alive():
                     st["fails"] = []
                     st["gave_up"] = False
-                elif not recent:
-                    # прибрати вікна, де сторінка не завантажилась (інакше вони накопичуються)
-                    webov.close_stuck()
+                elif not webov.starting():
                     fails = [t for t in st.get("fails", []) if now - t < 600]
                     if len(fails) >= 3:
-                        # 3 невдалі запуски за 10 хв: далі не плодимо вікна, Ctrl+V відкриє звичайне вікно
+                        # 3 невдалі спроби за 10 хв: далі не пробуємо, Ctrl+V відкриє звичайне вікно
                         if not st.get("gave_up"):
                             st["gave_up"] = True
-                            dc_core.dlog("watchdog: overlay page never loads -> stop relaunching (Tk fallback)")
+                            dc_core.dlog("watchdog: overlay page never loads -> stop retrying (Tk fallback)")
                     else:
                         fails.append(now)
                         st["fails"] = fails
-                        dc_core.dlog("watchdog: overlay web window gone -> relaunch")
+                        dc_core.dlog("watchdog: overlay web window not ready -> prepare again")
                         webov.prelaunch(self)
-                        threading.Thread(target=lambda: webov.window(wait=20), daemon=True).start()
         except Exception as e:
             dc_core.dlog("watchdog fail " + repr(e))
         self.root.after(10000, self._web_watchdog)
@@ -1930,11 +1923,6 @@ class Watcher:
                 import webui
                 webui.prelaunch(self)          # сховане вікно меню/галереї/новин — показ миттєвий
                 webov.prelaunch(self)
-
-                def ready():
-                    if webov.window(wait=20):
-                        webov.ensure_keep(self)    # тримає Edge живим, якщо вікно стиснення закриють
-                threading.Thread(target=ready, daemon=True).start()
         except Exception as e:
             dc_core.dlog("webov prelaunch fail " + repr(e))
 
@@ -2244,8 +2232,7 @@ class Watcher:
     def _closed(self):
         self.overlay_open = False
         self._ov = None
-        # якщо веб-вікно закрили (Alt+F4) — одразу готуємо нове: Edge стартує ~3 с, і раніше
-        # Ctrl+V зразу після закриття чекав його (а з паузою 1.5 с — ще довше)
+        # веб-вікно стиснення має бути готове до наступного Ctrl+V (якщо його довелось замінити)
         self.root.after(100, self._prelaunch_overlay)
 
     def _show_pill(self, hwnd, path, size):

@@ -179,7 +179,10 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px;
 .news-page { max-width: 640px; margin: 0 auto; width: 100%; padding: 0 22px 30px; overflow: auto; }
 
 /* ---------- вікно стиснення (оверлей над Discord) ---------- */
-body.ov { background: #000; }
+/* вікно програми = сама картка: фон сторінки прозорий, кути заокруглює сторінка (без рамки вікна) */
+html:has(> body.ov), body.ov { background: transparent; }
+body.ov #sky { background: #000; }
+body.ov #sky, body.ov #app { clip-path: inset(0 round 26px); }
 body.ov #app { height: 100vh; }
 .ovc { position: absolute; inset: 0; border-radius: 26px; overflow: hidden; }
 .ovc .hd { position: absolute; left: 0; right: 60px; top: 0; height: 52px; cursor: move; z-index: 2; }

@@ -54,6 +54,8 @@ Every bit of support is genuinely appreciated and goes straight into new feature
 
 [MIT](LICENSE) — free to use, modify and share.
 
+`WebView2Loader.dll` is Microsoft's redistributable WebView2 loader (from the [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2) SDK), shipped unmodified under its own license.
+
 ---
 
 *This repo also bundles a separate webhook tool (`discord_toolbox.py`) — see its header for usage.*
