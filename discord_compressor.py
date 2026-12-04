@@ -134,7 +134,7 @@ class Compressor(tk.Tk):
 
         # кнопки
         btns = ttk.Frame(p); btns.pack(fill="x", pady=(8, 0))
-        self.go_btn = ttk.Button(btns, text="Стиснути ▶", command=self.start)
+        self.go_btn = ttk.Button(btns, text="Стиснути", command=self.start)
         self.go_btn.pack(side="left")
         self.cancel_btn = ttk.Button(btns, text="Скасувати", command=self.cancel, state="disabled")
         self.cancel_btn.pack(side="left", padx=6)
@@ -197,7 +197,7 @@ class Compressor(tk.Tk):
             return
         if v < 100:
             self.est_lbl.config(
-                text=f"⚠ Відео-бітрейт ~{v} kbps — замало. Зменш розмір кадру / звук "
+                text=f"Відео-бітрейт ~{v} kbps — замало. Зменш розмір кадру / звук "
                      f"або збільш ліміт.", foreground="#ed4245")
         else:
             self.est_lbl.config(
@@ -310,12 +310,12 @@ class Compressor(tk.Tk):
                     except OSError:
                         pass
             elif error:
-                self.status.config(text="❌ " + error, foreground="#ed4245")
+                self.status.config(text="" + error, foreground="#ed4245")
                 messagebox.showerror(APP_TITLE, error)
             elif ok:
                 self.progress.config(value=100)
                 limit = self._target_mb()
-                fits = "✅ влізе" if final_mb <= limit else "⚠ трохи більше ліміту"
+                fits = "влізе" if final_mb <= limit else "трохи більше ліміту"
                 self.status.config(
                     text=f"Готово: {os.path.basename(self.out_path)} — {final_mb:.2f} МБ ({fits})",
                     foreground="#3ba55d")

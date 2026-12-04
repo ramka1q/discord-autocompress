@@ -177,7 +177,7 @@ class DiscordToolbox(tk.Tk):
         actions = ttk.Frame(left); actions.pack(fill="x", pady=(6, 0))
         ttk.Button(actions, text="Зберегти шаблон", command=self.on_save_template).pack(side="left")
         ttk.Button(actions, text="Завантажити", command=self.on_load_template).pack(side="left", padx=4)
-        self.send_btn = ttk.Button(actions, text="Надіслати ▶", command=self.on_send)
+        self.send_btn = ttk.Button(actions, text="Надіслати", command=self.on_send)
         self.send_btn.pack(side="right")
 
         self.preview = tk.Text(right, width=40, wrap="word", state="disabled",
@@ -245,8 +245,8 @@ class DiscordToolbox(tk.Tk):
                         variable=self.edit_use_current).pack(anchor="w", pady=4)
 
         btns = ttk.Frame(parent); btns.pack(fill="x", pady=8)
-        ttk.Button(btns, text="✎ Редагувати", command=self.on_edit_message).pack(side="left")
-        ttk.Button(btns, text="🗑 Видалити", command=self.on_delete_message).pack(side="left", padx=6)
+        ttk.Button(btns, text="Редагувати", command=self.on_edit_message).pack(side="left")
+        ttk.Button(btns, text="Видалити", command=self.on_delete_message).pack(side="left", padx=6)
 
     # --------------------------------------------------- Вкладка 4: Utils --- #
     def _build_utils_tab(self, parent):
@@ -391,7 +391,7 @@ class DiscordToolbox(tk.Tk):
     def on_test(self):
         url = self._get_url()
         if url:
-            self._async(lambda: http_request("POST", url, {"content": "✅ Discord Toolbox: зʼєднання працює!"}),
+            self._async(lambda: http_request("POST", url, {"content": "Discord Toolbox: зʼєднання працює!"}),
                         ok_msg="Тест надіслано")
 
     def on_send(self):
@@ -494,7 +494,7 @@ class DiscordToolbox(tk.Tk):
         if ok and isinstance(data, dict) and data.get("id"):
             self.after(0, lambda: self._register_message(data["id"], payload))
         self.after(0, lambda: self._set_status(
-            f"{'✅' if ok else '❌'} [{job['label']}] {msg}", "#3ba55d" if ok else "#ed4245"))
+            f"{'✓' if ok else '✗'} [{job['label']}] {msg}", "#3ba55d" if ok else "#ed4245"))
 
     # ============================================== Менеджер =============== #
     def _on_pick_recent(self, _evt):
@@ -601,9 +601,9 @@ class DiscordToolbox(tk.Tk):
         if btn:
             btn.config(state="normal")
         if ok:
-            self._set_status(f"✅ {ok_msg}", "#3ba55d")
+            self._set_status(f"{ok_msg}", "#3ba55d")
         else:
-            self._set_status(f"❌ {msg}", "#ed4245")
+            self._set_status(f"{msg}", "#ed4245")
             messagebox.showerror(APP_TITLE, msg)
 
     # ============================================== Шаблони / конфіг ======= #

@@ -20,6 +20,7 @@ import time
 import urllib.parse
 
 import changelog
+import icons
 import dc_core
 import i18n
 
@@ -164,7 +165,7 @@ class Bridge:
                          "orig": e.get("orig", 0), "final": e.get("final", 0), "parts": e.get("parts", 1)})
         news = []
         for entry in changelog.CHANGES:
-            news.append({"v": entry["v"], "date": entry["date"],
+            news.append({"v": entry["v"], "date": entry["date"], "replaced": entry.get("replaced"),
                          "items": [{"icon": a, "title": b, "desc": c, "tab": t}
                                    for a, b, c, t in changelog.items(entry, L)]})
         keys = ("target_mb", "auto_scale", "block_paste", "auto_paste", "audio_kbps", "compress_video",
@@ -180,6 +181,7 @@ class Bridge:
                       "avg": stats.avg_percent(d) if d.get("files") else None,
                       "since": d.get("since"), "by_kind": d.get("by_kind", {}), "history": hist},
             "news": news, "news_since": getattr(self.w, "_news_from", None),
+            "icons": icons.svg_all(),
             "facts": jokes.facts_for(L), "deps": deps.check(), "cpu": os.cpu_count() or 1,
             "gpu": self._gpu_state(), "lib": self._lib_items() if page == "gallery" else [],
             "hotkey": "Ctrl+Alt+E", "repo": changelog.REPO_URL if hasattr(changelog, "REPO_URL")

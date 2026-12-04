@@ -4,7 +4,7 @@ library.py — «Мої монтажі».
   • усе, що збережено з редактора (MP4 / MP3 / GIF), копіюється в папку
     «Відео\\Discord Auto-Compress» — нічого не губиться, навіть якщо оригінал видалено;
   • Ctrl+Alt+E (або меню трею) — галерея цих відео: клік -> вставити в Discord,
-    ▶ — переглянути, ✂ — змонтувати знову, «Новий монтаж» — редактор для будь-якого відео.
+    «грати» — переглянути, «ножиці» — змонтувати знову, «Новий монтаж» — редактор для будь-якого відео.
 Тільки стандартна бібліотека.
 """
 import os
@@ -18,6 +18,7 @@ from tkinter import filedialog
 
 import dc_core
 import i18n
+import icons
 
 MEDIA_EXT = (".mp4", ".mp3", ".gif", ".webm", ".m4a", ".mov")
 HOTKEY_TEXT = "Ctrl+Alt+E"
@@ -183,8 +184,11 @@ class Gallery(tk.Toplevel):
         C = self.C
         top = tk.Frame(self, bg=C["dark"])
         top.pack(fill="x")
-        tk.Label(top, text="🎬  " + T("lib_title"), bg=C["dark"], fg=C["text"],
-                 font=(self.host.FONT, 13, "bold")).pack(side="left", padx=14, pady=10)
+        logo = tk.Canvas(top, width=22, height=22, bg=C["dark"], highlightthickness=0)
+        logo.pack(side="left", padx=(14, 0), pady=10)
+        icons.draw(logo, "film", 11, 11, 20, C["text"])
+        tk.Label(top, text=T("lib_title"), bg=C["dark"], fg=C["text"],
+                 font=(self.host.FONT, 13, "bold")).pack(side="left", padx=(8, 14), pady=10)
         tk.Label(top, text=HOTKEY_TEXT, bg=C["dark"], fg=C["muted"],
                  font=(self.host.FONT, 9)).pack(side="left")
         for txt, cmd in ((T("lib_folder"), self._open_folder), (T("lib_new"), self._new)):
@@ -216,8 +220,8 @@ class Gallery(tk.Toplevel):
         f = tk.Frame(parent, bg=C["bg2"], width=self.CW, height=self.CH, cursor="hand2")
         f.grid(row=r, column=c, padx=5, pady=5)
         f.pack_propagate(False)
-        pic = tk.Label(f, bg="#111214", fg=C["muted"], font=(self.host.FONT, 26),
-                       text="🎵" if path.lower().endswith((".mp3", ".m4a")) else "…")
+        pic = tk.Label(f, bg="#111214", fg=C["muted"], font=(self.host.FONT, 18, "bold"),
+                       text="MP3" if path.lower().endswith((".mp3", ".m4a")) else "…")
         pic.pack(padx=10, pady=(10, 4))
         nm = os.path.basename(path)
         nm = nm[20:] if len(nm) > 20 and nm[4] == "-" else nm      # без дати-префікса
@@ -234,9 +238,9 @@ class Gallery(tk.Toplevel):
         row.pack(fill="x", padx=10, pady=(2, 8))
         tk.Label(row, text=f"{mb:.1f} МБ · {when}", bg=C["bg2"], fg=C["muted"],
                  font=(self.host.FONT, 8)).pack(side="left")
-        for txt, cmd, tip in (("✂", lambda: self._edit(path), "edit"), ("▶", lambda: os.startfile(path), "play")):
-            b = tk.Label(row, text=txt, bg=C["dark"], fg=C["text"], font=(self.host.FONT, 10), padx=6,
-                         cursor="hand2")
+        for ic, cmd in (("cut", lambda: self._edit(path)), ("play", lambda: os.startfile(path))):
+            b = tk.Canvas(row, width=26, height=22, bg=C["dark"], highlightthickness=0, cursor="hand2")
+            icons.draw(b, ic, 13, 11, 15, C["text"])
             b.pack(side="right", padx=(4, 0))
             b.bind("<Button-1>", lambda e, cm=cmd: (cm(), "break")[1])
         for wdg in (f, pic):

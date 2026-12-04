@@ -15,6 +15,7 @@ import tkinter as tk
 
 import changelog
 import i18n
+import icons
 import monetize
 import themes
 import ui
@@ -32,7 +33,7 @@ class WhatsNew(tk.Toplevel):
         super().__init__(master)
         self.lang, self.P = lang, themes.palette(theme)
         self.on_open_tab = on_open_tab
-        self.entries = [entry] if entry else (changelog.since(since) if since else changelog.CHANGES[:1])
+        self.entries = [entry] if entry else (changelog.since(since) if since else changelog.current()[:1])
         self.since = since if len(self.entries) > 1 else None
         self.entry = self.entries[0]
         self.items = []
@@ -65,7 +66,7 @@ class WhatsNew(tk.Toplevel):
         full, hidden = list(self.items), 0
         while H > sh - 60 and len(full) - hidden > 1:   # не влазить в екран -> решта у вкладці
             hidden += 1
-            self.items = full[:len(full) - hidden] + [("➕", self.T("wn_more", n=hidden),
+            self.items = full[:len(full) - hidden] + [("plus", self.T("wn_more", n=hidden),
                                                       self.T("wn_more_d"), "whatsnew")]
             self._lay = self._measure_rows()
             H = 236 + sum(self._lay) + (self.ROW - 54) * len(self._lay) + 96
@@ -262,7 +263,8 @@ class WhatsNew(tk.Toplevel):
                                      outline="", tags=tag)}
         row["ring"] = c.create_oval(48, y - 18, 84, y + 18, fill=P["bg"], outline=P["bg"], width=2,
                                     tags=tag)
-        row["icon"] = c.create_text(66, y, text=icon, font=(F, 14), fill=P["bg"], tags=tag)
+        row["icon"] = tag + "ic"           # лінійна іконка (icons.py): усі її штрихи мають цей тег
+        icons.draw(c, icon, 66, y, 20, P["bg"], tags=(tag, row["icon"]))
         wtxt = self._text_w(tab)
         row["title"] = c.create_text(98, top + 9, text=title, anchor="nw", fill=P["bg"],
                                      font=(F, 11, "bold"), width=wtxt, tags=tag)

@@ -123,7 +123,7 @@ class WebhookStudio(tk.Tk):
         self.delay_entry = ttk.Entry(bottom, width=6)
         self.delay_entry.insert(0, "0")
         self.delay_entry.pack(side="left")
-        self.send_btn = ttk.Button(bottom, text="Надіслати ▶", command=self.on_send)
+        self.send_btn = ttk.Button(bottom, text="Надіслати", command=self.on_send)
         self.send_btn.pack(side="right")
         self.status = ttk.Label(bottom, text="Готово.", foreground="#888")
         self.status.pack(side="right", padx=10)
@@ -328,7 +328,7 @@ class WebhookStudio(tk.Tk):
         if not url:
             messagebox.showwarning(APP_TITLE, "Вкажіть URL вебхука.")
             return
-        self._async_send(url, {"content": "✅ Тест зʼєднання — Discord Webhook Studio працює!"})
+        self._async_send(url, {"content": "Тест зʼєднання — Discord Webhook Studio працює!"})
 
     def on_send(self):
         url = self._validate()
@@ -360,9 +360,9 @@ class WebhookStudio(tk.Tk):
     def _after_send(self, ok, msg):
         self.send_btn.config(state="normal")
         if ok:
-            self._set_status("✅ " + msg, "#3ba55d")
+            self._set_status("" + msg, "#3ba55d")
         else:
-            self._set_status("❌ " + msg, "#ed4245")
+            self._set_status("" + msg, "#ed4245")
             messagebox.showerror(APP_TITLE, msg)
 
     # ------------------------------------------------------------ templates - #

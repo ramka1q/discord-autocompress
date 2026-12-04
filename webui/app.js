@@ -2,7 +2,7 @@
    прогрес довгих дій — /api/poll. Тексти — ті самі переклади, що й у програмі. */
 "use strict";
 const TOKEN = new URLSearchParams(location.search).get("t") || "";
-let ST = null, S = {}, PAGE = "menu", TAB = "general", LAST_EV = 0;
+let ST = null, S = {}, PAGE = "menu", TAB = "general", LAST_EV = 0, WN_VIEW = "all";
 const live = {};                     // стан довгих дій (оновлення, тести) — переживає перемикання вкладок
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -40,9 +40,9 @@ async function setCfg(k, v) {
 }
 
 // ---------- сторінки меню ----------
-const TABS = [["general", "tab_general", "⚙"], ["gpu", "tab_gpu", "◐"], ["media", "tab_media", "▤"], ["stats", "tab_stats", "▥"],
-  ["appearance", "tab_appearance", "◑"], ["whatsnew", "tab_whatsnew", "✦"], ["setup", "tab_setup", "⬡"], ["updates", "tab_updates", "⟳"],
-  ["performance", "tab_performance", "ϟ"], ["facts", "tab_facts", "✧"], ["about", "tab_about", "ⓘ"]];
+const TABS = [["general", "tab_general", "gear"], ["gpu", "tab_gpu", "gpu"], ["media", "tab_media", "film"], ["stats", "tab_stats", "chart"],
+  ["appearance", "tab_appearance", "palette"], ["whatsnew", "tab_whatsnew", "sparkle"], ["setup", "tab_setup", "parts"], ["updates", "tab_updates", "refresh"],
+  ["performance", "tab_performance", "bolt"], ["facts", "tab_facts", "bulb"], ["about", "tab_about", "info"]];
 const HEADS = { general: ["tab_general", "st_general_sub"], media: ["tab_media", "st_media_sub"], stats: ["stats_title", "st_stats_sub"],
   appearance: ["tab_appearance", "st_appearance_sub"], setup: ["setup_title", "setup_hint"], updates: ["tab_updates", "update_hint"],
   performance: ["tab_performance", "perf_hint"], facts: ["facts_title", "facts_hint"], about: ["tab_about", null], gpu: ["tab_gpu", "st_gpu_sub"],
@@ -110,7 +110,7 @@ const PAGES = {
     return card("", "", `<button class="btn primary" data-do="perf" ${p.busy ? "disabled" : ""}>${esc(p.busy ? T("perf_running") : T("perf_run"))}</button>
       <div id="perf_box">${p.html || ""}</div>`);
   },
-  facts() { return card("", "", ST.facts.map(f => `<div class="fact"><span class="label dim">✧</span><div>${esc(f)}</div></div>`).join("")); },
+  facts() { return card("", "", ST.facts.map(f => `<div class="fact"><span class="label dim">${ico("bulb", 16, "")}</span><div>${esc(f)}</div></div>`).join("")); },
   setup() {
     const d = live.deps_now || ST.deps, all = Object.values(d).every(Boolean);
     return card(T("st_components"), "", Object.entries(d).map(([n, ok]) => `<div class="check"><span class="o ${ok ? "" : "no"}">${ok ? "✓" : "✗"}</span><b>${esc(n)}</b>
@@ -151,20 +151,27 @@ const PAGES = {
   whatsnew() {
     let h = `<div class="btns rise" style="margin:0 0 16px 4px"><button class="btn primary" data-do="whatsnew_popup">${esc(T("wn_replay"))}</button>
       <button class="btn" data-url="${esc(ST.release_url)}">${esc(T("wn_site"))}</button></div>`;
-    for (const e of ST.news) { const [d, t] = fmtDate(e.date); h += card("v" + e.v, T("released", { d, t }), newsItems(e.items, true)); }
+    const bad = ST.news.filter(e => e.replaced);
+    if (WN_VIEW === "failed" && !bad.length) WN_VIEW = "all";
+    if (bad.length) h += `<div class="rise" style="margin:0 0 16px 4px"><div class="seg" data-seg="wn_view">${[["all", T("wn_tab_all")], ["failed", T("wn_tab_failed") + " · " + bad.length]].map(([v, l]) =>
+      `<button data-v="${v}" class="${WN_VIEW === v ? "on" : ""}">${esc(l)}</button>`).join("")}</div></div>`;
+    if (WN_VIEW === "failed") {
+      h += `<p class="sub rise" style="margin:0 0 16px 6px">${esc(T("wn_failed_about"))}</p>`;
+      for (const e of bad) { const [d, t] = fmtDate(e.date); h += card("v" + e.v, T("released", { d, t }) + " · " + T("wn_replaced_by", { v: e.replaced }), newsItems(e.items, false)); }
+    } else for (const e of ST.news) { if (e.replaced) continue; const [d, t] = fmtDate(e.date); h += card("v" + e.v, T("released", { d, t }), newsItems(e.items, true)); }
     return h;
   },
 };
 
 function newsItems(items, withShow, ver) {
-  return items.map(it => `<div class="news-item"><span class="ico">${esc(it.icon)}</span><div class="tx"><b>${esc(it.title)}${ver ? ` <span class="label dim">· v${esc(ver)}</span>` : ""}</b><span>${esc(it.desc)}</span></div>
+  return items.map(it => `<div class="news-item"><span class="ico">${ico(it.icon, 17, "")}</span><div class="tx"><b>${esc(it.title)}${ver ? ` <span class="label dim">· v${esc(ver)}</span>` : ""}</b><span>${esc(it.desc)}</span></div>
     ${withShow && it.tab && it.tab !== "whatsnew" ? `<button class="btn sm" data-tab="${esc(it.tab)}">${esc(T("wn_show"))}</button>` : ""}</div>`).join("");
 }
 function benchHTML(res, at, enc) {
   res = res || []; const ok = res.filter(r => r.sec); if (!res.length) return "";
   if (!ok.length) return `<div class="status">${esc(T("st_bench_fail"))}</div>`;
   const slow = Math.max(...ok.map(r => r.sec)), best = ok[0];
-  let h = res.map((r, i) => `<div style="margin-top:12px;display:flex;justify-content:space-between"><b>${i === 0 && r.sec ? "★ " : ""}${esc(enc(r.enc))}</b>
+  let h = res.map((r, i) => `<div style="margin-top:12px;display:flex;justify-content:space-between"><b>${i === 0 && r.sec ? ico("star", 14) + " " : ""}${esc(enc(r.enc))}</b>
     <span class="label" style="letter-spacing:0">${r.sec ? r.sec.toFixed(1) + " " + esc(T("unit_sec")) : esc(T("st_bench_err"))}</span></div>
     <div class="kbar"><i style="width:${r.sec ? (100 * r.sec / slow).toFixed(1) : 0}%;${i ? "background:#5d5d5b" : ""}"></i></div>`).join("");
   let msg = T("st_bench_result", { name: enc(best.enc) });
@@ -181,7 +188,7 @@ function renderMenu() {
     <span class="label dim" style="margin-left:6px">${esc(released())}</span><div class="spacer"></div>
     <button class="btn" data-do="open_gallery">${esc(T("st_editor_gallery"))}</button><button class="btn primary" data-do="open_editor">${esc(T("st_editor_open"))}</button></header>
     <div class="layout"><nav class="glass side rise"><span class="label">Menu</span>
-      ${TABS.map(([k, tkey, ic]) => `<div class="nav ${k === TAB ? "on" : ""}" data-tab="${k}"><span class="ic">${ic}</span>${esc(T(tkey))}${k === "gpu" && !ST.cfg.gpu_seen_web && !ST.gpu_seen ? "" : ""}</div>`).join("")}
+      ${TABS.map(([k, tkey, ic]) => `<div class="nav ${k === TAB ? "on" : ""}" data-tab="${k}"><span class="ic">${ico(ic, 17, "")}</span>${esc(T(tkey))}${k === "gpu" && !ST.cfg.gpu_seen_web && !ST.gpu_seen ? "" : ""}</div>`).join("")}
       <div class="foot"><b><span class="pulse"></span>${esc(T("st_status_on"))}</b>${esc(T("st_status_hint"))}<div style="margin-top:8px" class="dimc">${esc(T("autosave_hint"))}</div></div></nav>
     <main class="main" id="main"><div class="page-head rise"><span class="label dim">Discord Auto-Compress</span><h2>${esc(T(tk))}</h2>${sk ? `<p>${esc(T(sk))}</p>` : ""}</div>
       ${(PAGES[TAB] || PAGES.general)()}</main></div>`;
@@ -195,17 +202,19 @@ function renderGallery() {
     <div class="spacer"></div><button class="btn" data-do="lib_folder">${esc(T("lib_folder"))}</button><button class="btn primary" data-do="open_editor" data-then="close">${esc(T("lib_new"))}</button></header>
     <div class="main" style="padding:0 22px"><p class="label dim" style="margin:6px 4px 14px">${esc(T("lib_hint"))}</p>
     ${items.length ? `<div class="gal-grid">` + items.map((it, i) => `<div class="glass gal rise" style="animation-delay:${Math.min(i, 12) * 40}ms" data-paste="${esc(it.path)}">
-      <div class="pic" ${it.audio ? "" : `style="background-image:url('/api/thumb?t=${encodeURIComponent(TOKEN)}&p=${encodeURIComponent(it.path)}')"`}>${it.audio ? "♪" : ""}</div>
+      <div class="pic" ${it.audio ? "" : `style="background-image:url('/api/thumb?t=${encodeURIComponent(TOKEN)}&p=${encodeURIComponent(it.path)}')"`}>${it.audio ? ico("audio", 34, "") : ""}</div>
       <div class="nm">${esc(it.name)}</div><div class="meta"><span>${it.mb.toFixed(1)} ${esc(T("unit_mb"))} · ${esc(ts(it.t))}</span><span class="spacer"></span>
-      <button class="icon-btn" data-lib="lib_play" data-p="${esc(it.path)}" title="▶">▶</button><button class="icon-btn" data-lib="lib_edit" data-p="${esc(it.path)}" title="✂">✂</button></div></div>`).join("") + `</div>`
+      <button class="icon-btn" data-lib="lib_play" data-p="${esc(it.path)}" >${ico("play", 16, "")}</button><button class="icon-btn" data-lib="lib_edit" data-p="${esc(it.path)}" >${ico("cut", 16, "")}</button></div></div>`).join("") + `</div>`
       : `<div class="empty glass"><div class="plus" data-do="open_editor" style="margin:0 auto 18px">+</div>${esc(T("lib_empty"))}</div>`}</div>`;
 }
 
 // ---------- «Що нового» (вікно після оновлення) ----------
 function renderNews() {
   document.title = "Discord Auto-Compress";
+  // невдалі оновлення (замінені пізнішою версією) у вікні після оновлення не показуємо
   let entries = ST.news.slice(0, 1), since = ST.news_since;
   if (since) { const i = ST.news.findIndex(e => e.v === since); if (i > 0) entries = ST.news.slice(0, i); else since = null; }
+  entries = entries.filter(e => !e.replaced); if (!entries.length) entries = ST.news.filter(e => !e.replaced).slice(0, 1);
   const many = entries.length > 1, [d, t] = fmtDate(entries[0].date);
   const title = many ? T("wn_title_from", { a: since, v: entries[0].v }) : T("wn_title", { v: entries[0].v });
   const sub = many ? T("wn_sub_many", { n: entries.length }) : T("wn_sub", { d, t });
@@ -225,20 +234,9 @@ function col(c) {           // будь-який колір із Tk -> тіль�
   return l > 200 ? "var(--text)" : l > 120 ? "var(--muted)" : "var(--dim)";
 }
 const emo = s => s.replace(/(\p{Extended_Pictographic}️?)/gu, '<span class="em">$1</span>');
-// лінійні іконки вікна стиснення (замість емодзі); ті самі малює й звичайне вікно (_draw_icon)
-const OV_ICONS = {
-  play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
-  parts: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
-  balance: '<path d="M12 3v6M9 6l3 3 3-3M12 21v-6M9 18l3-3 3 3M4 12h16"/>',
-  cut: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/>',
-  shrink: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
-  video: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9v6l5-3z" fill="currentColor"/>',
-  image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 15l-5-5-10 10"/>',
-  audio: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
-  warn: '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
-  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
-};
-const ovIcon = (n, px) => OV_ICONS[n] ? `<svg class="oi" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${OV_ICONS[n]}</svg>` : "";
+// лінійні іконки замість емодзі — ті самі, що малює Tk (icons.py віддає їх у ST.icons)
+const ico = (n, px, cls = "oi") => ST.icons && ST.icons[n] ? `<svg class="${cls}" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ST.icons[n]}</svg>` : "";
+const ovIcon = ico;
 function renderOverlay() {
   document.title = "DAC Overlay";
   document.body.classList.add("ov");
@@ -329,6 +327,7 @@ document.addEventListener("click", async e => {
   if (el.dataset.theme) return setCfg("theme", el.dataset.theme);
   if (el.parentElement && el.parentElement.dataset.seg) {
     const k = el.parentElement.dataset.seg; let v = el.dataset.v;
+    if (k === "wn_view") { WN_VIEW = v; return render(); }
     if (k === "target_mb") v = +v;
     el.parentElement.querySelectorAll("button").forEach(b => b.classList.toggle("on", b === el));
     await setCfg(k, v); if (k === "encoder") render(); return;

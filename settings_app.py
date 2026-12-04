@@ -21,6 +21,7 @@ import appicon
 import dc_core
 import deps
 import i18n
+import icons
 import jokes
 import monetize
 import stats
@@ -281,13 +282,13 @@ class SettingsApp:
         self._toast_cv = tk.Canvas(self.content, height=28, bg=P["bg"], highlightthickness=0)
 
         self._nav = {}
-        self._tabs = [("general", "tab_general", "⚙"), ("gpu", "tab_gpu", "🎮"),
-                      ("media", "tab_media", "🎞"),
-                      ("stats", "tab_stats", "📊"), ("appearance", "tab_appearance", "🎨"),
-                      ("whatsnew", "tab_whatsnew", "✨"),
-                      ("setup", "tab_setup", "🧩"), ("updates", "tab_updates", "⟳"),
-                      ("performance", "tab_performance", "⚡"), ("facts", "tab_facts", "💡"),
-                      ("about", "tab_about", "ⓘ")]
+        self._tabs = [("general", "tab_general", "gear"), ("gpu", "tab_gpu", "gpu"),
+                      ("media", "tab_media", "film"),
+                      ("stats", "tab_stats", "chart"), ("appearance", "tab_appearance", "palette"),
+                      ("whatsnew", "tab_whatsnew", "sparkle"),
+                      ("setup", "tab_setup", "parts"), ("updates", "tab_updates", "refresh"),
+                      ("performance", "tab_performance", "bolt"), ("facts", "tab_facts", "bulb"),
+                      ("about", "tab_about", "info")]
         tk.Frame(self.side, bg=P["sidebar"], height=14).pack()
         for key, tkey, icon in self._tabs:
             self._nav_item(key, icon, self.T(tkey))
@@ -334,7 +335,7 @@ class SettingsApp:
                 ui.round_rect(cv, 0, 2, w, h - 2, 10, fill=ui.mix(P["sidebar"], P["text"], 0.07),
                               outline="")
             fg = P["text"] if (act or cv._hover) else P["muted"]
-            cv.create_text(24, h / 2, text=icon, fill=fg, font=(F, 12))
+            icons.draw(cv, icon, 24, h / 2, 17, fg)
             cv.create_text(44, h / 2, text=text, anchor="w", fill=fg,
                            font=(F, 10, "bold" if act else "normal"))
             # «!» — новий розділ, який ще не відкривали (вкладка «Відеокарта»)
@@ -557,9 +558,9 @@ class SettingsApp:
         row = tk.Frame(f, bg=P["bg"]); row.pack(fill="x", pady=(0, 14))
         avg = f"−{stats.avg_percent(d)}%" if d.get("files") else "—"
         for i, (big, small, icon) in enumerate((
-                (str(d.get("files", 0)), self.T("stats_files"), "📦"),
-                (stats.fmt_mb(d.get("saved_mb", 0.0), u, g), self.T("stats_saved"), "💾"),
-                (avg, self.T("stats_avg"), "📉"))):
+                (str(d.get("files", 0)), self.T("stats_files"), "box"),
+                (stats.fmt_mb(d.get("saved_mb", 0.0), u, g), self.T("stats_saved"), "save"),
+                (avg, self.T("stats_avg"), "trend"))):
             cv = tk.Canvas(row, width=10, height=96, bg=P["bg"], highlightthickness=0)
             cv.pack(side="left", fill="x", expand=True, padx=(0 if i == 0 else 6, 0 if i == 2 else 6))
 
@@ -568,7 +569,7 @@ class SettingsApp:
                 w = max(80, cv.winfo_width())
                 ui.round_rect(cv, 0, 0, w, 96, 16, fill=P["card"],
                               outline=ui.mix(P["card"], P["text"], 0.07))
-                cv.create_text(18, 24, text=icon, anchor="w", font=(F, 13), fill=P["text"])
+                icons.draw(cv, icon, 28, 24, 20, P["text"])
                 cv.create_text(18, 54, text=big, anchor="w", font=(F, 20, "bold"), fill=P["accent"])
                 cv.create_text(18, 79, text=small, anchor="w", font=(F, 9), fill=P["muted"])
             cv.bind("<Configure>", draw)
@@ -578,8 +579,8 @@ class SettingsApp:
         tot = sum(int(v) for v in bk.values()) or 0
         if tot:
             c = self._card(f, self.T("st_by_type"))
-            for icon, k, name in (("🎬", "video", self.T("media_video")), ("🖼", "image", self.T("media_image")),
-                                  ("🎵", "audio", self.T("media_audio"))):
+            for k, name in (("video", self.T("media_video")), ("image", self.T("media_image")),
+                            ("audio", self.T("media_audio"))):
                 n = int(bk.get(k, 0))
                 r = tk.Frame(c, bg=c.cget("bg")); r.pack(fill="x", pady=3)
                 self._lbl(r, name, size=9).pack(side="left")
@@ -612,7 +613,6 @@ class SettingsApp:
         lb.pack(side="left", fill="both", expand=True, padx=6, pady=6)
         self._hist_lb, self._hist_entries = lb, hist
         for e in hist:
-            icon = {"video": "🎬", "image": "🖼", "audio": "🎵"}.get(e.get("kind"), "🎬")
             try:
                 when = time.strftime("%d.%m %H:%M", time.localtime(e.get("t", 0)))
             except Exception:
@@ -623,7 +623,7 @@ class SettingsApp:
             parts = ""
             if int(e.get("parts", 1)) > 1:
                 parts = f"  ×{e['parts']} {self.T('stats_parts')}"
-            lb.insert("end", f" {when}   {icon}  {name}    "
+            lb.insert("end", f" {when}   {name}    "
                              f"{e.get('orig', 0):g} → {e.get('final', 0):g} {u}{parts}")
         lb.bind("<Double-Button-1>", lambda _e: self._hist_copy())
         # колесо над списком крутить список, а не всю сторінку
@@ -977,7 +977,7 @@ class SettingsApp:
             self.perf_btn.config(state="normal", text=self.T("perf_run"))
             P = self.P
             bg = self.perf_box.cget("bg")
-            colmap = {"✓": P["green"], "⚠": P["warn"], "✗": P["red"]}
+            colmap = {"✓": P["green"], "!": P["warn"], "✗": P["red"]}
             for icon, text in res["lines"]:
                 row = tk.Frame(self.perf_box, bg=bg); row.pack(anchor="w", fill="x", pady=3)
                 col = colmap.get(icon, P["text"])
@@ -1000,7 +1000,9 @@ class SettingsApp:
             if i:
                 tk.Frame(c, bg=ui.mix(c.cget("bg"), self.P["text"], 0.06), height=1).pack(fill="x", pady=7)
             row = tk.Frame(c, bg=c.cget("bg")); row.pack(fill="x")
-            self._lbl(row, "💡", size=11).pack(side="left", anchor="n", padx=(0, 10))
+            ic = tk.Canvas(row, width=20, height=20, bg=c.cget("bg"), highlightthickness=0)
+            ic.pack(side="left", anchor="n", padx=(0, 10))
+            icons.draw(ic, "bulb", 10, 10, 18, self.P["accent"])
             self._lbl(row, fact, size=10, wrap=self._content_w() - 110).pack(side="left", fill="x")
 
     # ---- свій звук «готово» ----
@@ -1327,7 +1329,7 @@ class SettingsApp:
         for i, r in enumerate(res):
             row = tk.Frame(box, bg=bg); row.pack(fill="x", pady=4)
             top = tk.Frame(row, bg=bg); top.pack(fill="x")
-            name = ("🏆 " if i == 0 and r.get("sec") else "") + self._enc_name(r["enc"])
+            name = ("" if i == 0 and r.get("sec") else "") + self._enc_name(r["enc"])
             self._lbl(top, name, size=10, bold=True).pack(side="left")
             val = f"{r['sec']:.1f} {self.T('unit_sec')}" if r.get("sec") else self.T("st_bench_err")
             self._lbl(top, val, size=10, bold=(i == 0)).pack(side="right")
@@ -1364,20 +1366,42 @@ class SettingsApp:
         self._btn(row, self.T("wn_replay"), self._replay_news).pack(side="left")
         self._btn(row, self.T("wn_site"), lambda: monetize.open_url(changelog.release_url()),
                   primary=False).pack(side="left", padx=8)
-        for entry in changelog.CHANGES:
+        # «Невдалі оновлення» — окрема вкладка: оновлення, які пізніше замінило краще рішення
+        bad = changelog.failed()
+        view = getattr(self, "_wn_view", "all") if bad else "all"
+        if bad:
+            sw = tk.Frame(f, bg=P["bg"]); sw.pack(anchor="w", pady=(0, 14))
+            for v, label in (("all", self.T("wn_tab_all")), ("failed", f"{self.T('wn_tab_failed')} · {len(bad)}")):
+                self._btn(sw, label, lambda v=v: self._set_wn_view(v), primary=(v == view),
+                          small=True).pack(side="left", padx=(0, 6))
+        if view == "failed":
+            self._lbl(f, self.T("wn_failed_about"), size=9, muted=True, wrap=self._content_w() - 40).pack(
+                anchor="w", pady=(0, 12))
+        for entry in (bad if view == "failed" else changelog.current()):
             d, t = changelog.fmt_date(entry["date"])
-            c = self._card(f, f"v{entry['v']}", self.T("released", d=d, t=t))
+            sub = self.T("released", d=d, t=t)
+            if entry.get("replaced"):
+                sub += " · " + self.T("wn_replaced_by", v=entry["replaced"])
+            c = self._card(f, f"v{entry['v']}", sub)
             for i, (icon, title, desc, tab) in enumerate(changelog.items(entry, self.lang)):
+                if view == "failed":
+                    tab = None
                 if i:
                     tk.Frame(c, bg=ui.mix(c.cget("bg"), P["text"], 0.06), height=1).pack(fill="x", pady=8)
                 r = tk.Frame(c, bg=c.cget("bg")); r.pack(fill="x")
-                self._lbl(r, icon, size=14).pack(side="left", anchor="n", padx=(0, 12))
+                ic = tk.Canvas(r, width=24, height=24, bg=c.cget("bg"), highlightthickness=0)
+                ic.pack(side="left", anchor="n", padx=(0, 12))
+                icons.draw(ic, icon, 12, 12, 20, P["text"])
                 if tab and tab != "whatsnew":
                     self._btn(r, self.T("wn_show"), lambda t=tab: self._show_tab(t),
                               primary=False, small=True).pack(side="right", anchor="n", padx=(8, 0))
                 tx = tk.Frame(r, bg=c.cget("bg")); tx.pack(side="left", fill="x", expand=True)
                 self._lbl(tx, title, size=10, bold=True).pack(anchor="w")
                 self._lbl(tx, desc, size=9, muted=True, wrap=self._content_w() - 220).pack(anchor="w")
+
+    def _set_wn_view(self, v):
+        self._wn_view = v
+        self._show_tab("whatsnew")
 
     def _replay_news(self):
         try:

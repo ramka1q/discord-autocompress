@@ -451,7 +451,7 @@ class Inspector(tk.Frame):
             v = fx.pos_vol(pos)
             t = fx.vol_label(v)
             if clean is not None and v > clean * 1.01:
-                t += " ⚠"
+                t += "  !"
             return t
         sl = self._slider(self.E("ins_volume_x"), 0.0, 1.0, get, set_, fmt, 0.5)
         if peak_of is not None:
@@ -499,7 +499,7 @@ class Inspector(tk.Frame):
         self._slider(E("ins_pitch"), -12.0, 12.0, lambda: float(fx.g(obj, "pitch")), setter("pitch", 0.5),
                      lambda v: f"{v:+.1f}", 0.0)
         self._slider(E("ins_bass"), 0.0, 30.0, lambda: float(fx.g(obj, "bass")), setter("bass", 0.5),
-                     lambda v: f"+{v:.0f} dB" + ("  💥" if v >= 15 else ""), 0.0)
+                     lambda v: f"+{v:.0f} dB" + ("  !" if v >= 15 else ""), 0.0)
         self._slider(E("ins_reverb"), 0.0, 1.0, lambda: float(fx.g(obj, "rev")), setter("rev"),
                      self._pct, 0.0)
         self._section(E("ins_enhance_a"))
@@ -596,8 +596,7 @@ class Inspector(tk.Frame):
         E, ed = self.E, self.ed
         src = ed.sources[p["src"]]
         video = src["kind"] == "video"
-        icon = "\U0001f3ad  " if kind == "ovl" else ("\U0001f5bc  " if not video else "\U0001f3ac  ")
-        self.head.config(text=icon + (E("ins_overlay") if kind == "ovl" else E("ins_clip")))
+        self.head.config(text=E("ins_overlay") if kind == "ovl" else E("ins_clip"))
         self.sub.config(text=self._src_name(src))
         tabs = [("video", E("tab_ed_video"))]
         if video and src["has_audio"]:
@@ -624,7 +623,7 @@ class Inspector(tk.Frame):
         self._section(E("ins_kf"))
         on = ed._kf_at()
         self._row([("\u25c6 " + (E("ins_kf_del") if on else E("ins_kf_add")), ed._kf_toggle),
-                   ("\u25c0", lambda: ed._kf_jump(-1)), ("\u25b6", lambda: ed._kf_jump(1)),
+                   ("\u2190", lambda: ed._kf_jump(-1)), ("\u2192", lambda: ed._kf_jump(1)),
                    ("\u2715 " + E("ins_kf_clear"), ed._kf_clear)])
         n = len(fx.kf_times(p))
         tk.Label(self.body, text=E("ins_kf_hint", n=n), bg=P["bg2"], fg=P["muted"], anchor="w",
@@ -675,7 +674,7 @@ class Inspector(tk.Frame):
         self._section(E("ins_fades"))
         self._fades(p, (p["e"] - p["s"]) / p.get("speed", 1.0))
         if kind == "clip" and src["kind"] == "video":
-            self._row([("\U0001f39e " + (E("ins_revideo") if fx.g(p, "novideo") else E("ins_novideo")),
+            self._row([("" + (E("ins_revideo") if fx.g(p, "novideo") else E("ins_novideo")),
                         ed._toggle_novideo)])
         if kind == "clip" and ed.sel > 0:
             self._section(E("ins_trans"))
@@ -689,7 +688,7 @@ class Inspector(tk.Frame):
             self._slider(E("ins_trans_d"), 0.2, 1.5, lambda: float((p.get("tr") or {}).get("d", 0.5)),
                          set_d, self._sec, 0.5)
         if kind == "ovl":
-            self._row([("\u2b07 " + E("ins_to_track"), ed._ovl_to_track), ("\U0001f5d1", ed._ovl_del)])
+            self._row([("" + E("ins_to_track"), ed._ovl_to_track), (E("ov_delete"), ed._ovl_del)])
 
     def _transform(self, kind, p):
         """Transform: Scale (повзунок + число), Position X / Y, Rotate."""
@@ -922,7 +921,7 @@ class Inspector(tk.Frame):
         self._section(E("ins_color"))
         sw = Swatches(self.body, P, fx.TEXT_COLORS, lambda: t.get("color", "#ffffff"), None, self.W - 16)
 
-        self._row([("\U0001f5e3 " + E("ins_tts"), lambda: ed._tts(t))])
+        self._row([("" + E("ins_tts"), lambda: ed._tts(t))])
 
         def set_col(c):
             if c == t.get("color"):
@@ -958,19 +957,19 @@ class Inspector(tk.Frame):
                         t[slot] = dict(t[slot], d=float(v))
                 self._slider(E("ins_anim_d"), 0.1, 3.0, (lambda slot=slot: float((t.get(slot) or {}).get("d", 0.6))),
                              set_d, self._sec, 0.6)
-        self._row([("📄 " + E("ins_dup"), ed._txt_dup), ("🗑", ed._txt_del)])
+        self._row([("" + E("ins_dup"), ed._txt_dup), (E("ov_delete"), ed._txt_del)])
 
     def _build_snd(self, s):
         E, ed = self.E, self.ed
-        self.head.config(text="🎵  " + E("ins_sound"))
+        self.head.config(text="" + E("ins_sound"))
         self.sub.config(text=s["name"] if len(s["name"]) <= 34 else s["name"][:32] + "…")
         self._section(E("ins_sound_fade"))
         self._vol_slider(s, False, s)
         self._fades(s, s["dur"])
         self._afx(s, can_speed=False)
         self._section(E("ins_beats"))
-        self._row([("\U0001f941 " + E("ins_beats_auto"), lambda: ed._beats_detect(s)),
+        self._row([("" + E("ins_beats_auto"), lambda: ed._beats_detect(s)),
                    ("\uff0b " + E("ins_beat_mark"), lambda: ed._beat_mark(s)),
                    ("\u2715", lambda: ed._beats_clear(s))])
-        self._row([("▶ " + E("ins_listen"), lambda: ed._preview_sound(s)),
-                   ("🗑", lambda: ed._del_snd(ed.snds.index(s)) if s in ed.snds else None)])
+        self._row([("" + E("ins_listen"), lambda: ed._preview_sound(s)),
+                   (E("ov_delete"), lambda: ed._del_snd(ed.snds.index(s)) if s in ed.snds else None)])

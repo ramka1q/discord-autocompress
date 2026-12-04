@@ -83,7 +83,7 @@ class AutoWatcher(tk.Tk):
 
         # керування
         ctl = ttk.Frame(p); ctl.pack(fill="x", pady=10)
-        self.toggle_btn = ttk.Button(ctl, text="▶ Почати стежити", command=self.toggle)
+        self.toggle_btn = ttk.Button(ctl, text="Почати стежити", command=self.toggle)
         self.toggle_btn.pack(side="left")
         self.state_lbl = ttk.Label(ctl, text="Зупинено.", foreground="#888")
         self.state_lbl.pack(side="left", padx=10)
@@ -121,7 +121,7 @@ class AutoWatcher(tk.Tk):
     def toggle(self):
         if self.watching:
             self.watching = False
-            self.toggle_btn.config(text="▶ Почати стежити")
+            self.toggle_btn.config(text="Почати стежити")
             self.state_lbl.config(text="Зупинено.", foreground="#888")
             self._log("Стеження зупинено.")
             return
@@ -130,7 +130,7 @@ class AutoWatcher(tk.Tk):
         self.watching = True
         self.start_time = time.time()
         self.pending.clear()
-        self.toggle_btn.config(text="⏸ Зупинити")
+        self.toggle_btn.config(text="Зупинити")
         self.state_lbl.config(text="Стежу…", foreground="#3ba55d")
         self._save_config()
         self._log(f"Стежу за {len(self.folders)} теками. Ліміт {self.target_mb.get()} МБ.")
@@ -141,7 +141,7 @@ class AutoWatcher(tk.Tk):
             try:
                 self._scan_once()
             except Exception as e:  # не падати на дрібницях
-                self.after(0, lambda e=e: self._log(f"⚠ {e}"))
+                self.after(0, lambda e=e: self._log(f"{e}"))
             time.sleep(3)
 
     def _scan_once(self):
@@ -193,7 +193,7 @@ class AutoWatcher(tk.Tk):
         win = tk.Toplevel(self); win.title("Завелике відео")
         win.geometry("440x180"); win.attributes("-topmost", True)
         win.grab_set()
-        ttk.Label(win, text="🎬 " + name, font=("", 11, "bold")).pack(pady=(14, 2), padx=12)
+        ttk.Label(win, text="" + name, font=("", 11, "bold")).pack(pady=(14, 2), padx=12)
         ttk.Label(win, text=f"{size_mb:.1f} МБ — більше за ліміт {self.target_mb.get()} МБ").pack()
         ttk.Label(win, text=f"Стиснути до ≈{self.target_mb.get()} МБ?",
                   foreground="#5865F2").pack(pady=6)
@@ -207,7 +207,7 @@ class AutoWatcher(tk.Tk):
             win.destroy(); self.active_popup = False
             self._log(f"Пропущено: {name}")
 
-        ttk.Button(brow, text="Стиснути ▶", command=do_compress).pack(side="left", padx=6)
+        ttk.Button(brow, text="Стиснути", command=do_compress).pack(side="left", padx=6)
         ttk.Button(brow, text="Пропустити", command=skip).pack(side="left", padx=6)
         win.protocol("WM_DELETE_WINDOW", skip)
 
@@ -250,13 +250,13 @@ class AutoWatcher(tk.Tk):
                     except OSError: pass
                 return
             if ok:
-                fits = "✅ влізе" if final_mb <= target else "⚠ трохи більше"
+                fits = "влізе" if final_mb <= target else "трохи більше"
                 self._log(f"Готово: {os.path.basename(out_path)} — {final_mb:.2f} МБ ({fits})")
                 if messagebox.askyesno(APP_TITLE,
                         f"Готово: {final_mb:.2f} МБ ({fits}).\nВідкрити теку з файлом?"):
                     self._reveal(out_path)
             else:
-                self._log(f"❌ {msg}")
+                self._log(f"{msg}")
                 messagebox.showerror(APP_TITLE, msg)
 
         threading.Thread(target=worker, daemon=True).start()

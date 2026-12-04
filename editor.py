@@ -31,6 +31,7 @@ import appicon
 import dc_core
 import discord_overlay as host
 import i18n
+import icons
 import jokes
 import edit_fx as fx
 import edit_inspector
@@ -392,8 +393,7 @@ class IconBtn(tk.Canvas):
                 self.create_oval(k, k, s - k, s - k, fill="#161616" if self._hover else "#000000",
                                  outline="#5d5d5b" if dis else "#ffffff", width=1.5)
             off = 1 if (self._down and not dis) else 0
-            self.create_text(s / 2 + 1, s / 2 + off, text=self._icon, fill="#5d5d5b" if dis else "#ffffff",
-                             font=(FONT, self._fs - 2))
+            self._glyph(s / 2 + 1, s / 2 + off, "#5d5d5b" if dis else "#ffffff", self._fs - 2)
             return
         if self._accent:
             fill = C_DARK if dis else C_BLURPLE
@@ -417,7 +417,14 @@ class IconBtn(tk.Canvas):
             self.create_polygon(host._rr_pts(1, 1, s - 1, s - 1, 8), smooth=True,
                                 fill=fill, outline="")
         off = 1 if (self._down and not dis) else 0
-        self.create_text(s / 2, s / 2 + off, text=self._icon, fill=fg, font=(FONT, self._fs))
+        self._glyph(s / 2, s / 2 + off, fg, self._fs)
+
+    def _glyph(self, x, y, color, fs):
+        """Іконка — намальована лініями (icons.py), якщо це її ім'я; інакше — простий символ (+, −, ‹, T)."""
+        if self._icon in icons.ICONS:
+            icons.draw(self, self._icon, x, y, round(fs * 1.45), color)
+        else:
+            self.create_text(x, y, text=self._icon, fill=color, font=(FONT, fs))
 
 
 class ZoomSlider(tk.Canvas):
@@ -682,8 +689,9 @@ class VideoEditor(tk.Toplevel):
         транспорт · панель інструментів · ОДИН таймлайн з лінійкою часу і плейхедом."""
         top = tk.Frame(self, bg=C_DARK)
         top.pack(side="top", fill="x")
-        tk.Label(top, text="✂", bg=C_DARK, fg=C_BLURPLE,
-                 font=(FONT, 15, "bold")).pack(side="left", padx=(14, 6), pady=8)
+        logo = tk.Canvas(top, width=24, height=24, bg=C_DARK, highlightthickness=0)
+        logo.pack(side="left", padx=(14, 6), pady=8)
+        icons.draw(logo, "cut", 12, 12, 20, C_BLURPLE)
         nm = os.path.basename(self.file_path)
         if len(nm) > 44:
             nm = nm[:42] + "…"
@@ -701,7 +709,7 @@ class VideoEditor(tk.Toplevel):
         self._btn(ec, E("ov_cancel"), self._close, primary=False).pack(side="left", padx=3)
         fm = self.cfg.get("editor_export")
         self._xfmt = fm if fm in ("video", "audio", "gif") else "video"
-        self.fmt_btn = self._btn(ec, "🎬 MP4 ▾", self._fmt_menu, primary=False)
+        self.fmt_btn = self._btn(ec, "MP4 ▾", self._fmt_menu, primary=False)
         self.fmt_btn.pack(side="left", padx=3)
         Tip(self.fmt_btn, E("ed_fmt_tt"))
         self.gif_btn = self.fmt_btn          # під час збереження вимикається разом з експортом
@@ -749,31 +757,31 @@ class VideoEditor(tk.Toplevel):
         self.b_undo = ib(lb, "↶", self._undo_action, E("ed_tt_undo"), fs=14)
         self.b_redo = ib(lb, "↷", self._redo_action, E("ed_tt_redo"), fs=14)
         sep(lb)
-        self.b_split = ib(lb, "✂", self._cut_here, E("ed_tt_split"))
-        self.b_del = ib(lb, "🗑", self._delete_selected, E("ed_tt_delete"))
-        self.b_dup = ib(lb, "📄", self._duplicate, E("ed_tt_dup"))
-        self.b_speed = ib(lb, "⚡", self._speed_popup, E("ed_tt_speed"))
-        self.b_mute = ib(lb, "🔊", self._toggle_mute, E("ed_tt_mute"))
-        self.b_ovl = ib(lb, "🎭", lambda: self._to_overlay(), E("ed_tt_ovl"))
+        self.b_split = ib(lb, "cut", self._cut_here, E("ed_tt_split"))
+        self.b_del = ib(lb, "trash", self._delete_selected, E("ed_tt_delete"))
+        self.b_dup = ib(lb, "copy", self._duplicate, E("ed_tt_dup"))
+        self.b_speed = ib(lb, "bolt", self._speed_popup, E("ed_tt_speed"))
+        self.b_mute = ib(lb, "sound", self._toggle_mute, E("ed_tt_mute"))
+        self.b_ovl = ib(lb, "layers", lambda: self._to_overlay(), E("ed_tt_ovl"))
         sep(lb)
         self.b_dl = ib(lb, "⇤", lambda: self._del_side(True), E("ed_tt_delleft"), fs=13)
         self.b_dr = ib(lb, "⇥", lambda: self._del_side(False), E("ed_tt_delright"), fs=13)
-        self.b_freeze = ib(lb, "❄", self._freeze, E("ed_tt_freeze"), fs=13)
+        self.b_freeze = ib(lb, "snow", self._freeze, E("ed_tt_freeze"), fs=13)
         self.b_rev = ib(lb, "⇄", self._reverse, E("ed_tt_reverse"), fs=13)
         self.b_mirror = ib(lb, "⇋", self._flip, E("ed_tt_mirror"), fs=13)
         self.b_rot = ib(lb, "⟳", self._rotate, E("ed_tt_rotate"), fs=13)
         self.b_kf = ib(lb, "◆", self._kf_toggle, E("ed_tt_kf"), fs=12)
         sep(lb)
         self.b_txt = ib(lb, "T", self._add_text, E("ed_tt_text"), fs=14)
-        self.b_mic = ib(lb, "🎙", self._toggle_rec, E("ed_tt_mic"), fs=13)
+        self.b_mic = ib(lb, "mic", self._toggle_rec, E("ed_tt_mic"), fs=13)
         self.b_mic.bind("<Button-3>", lambda e: self._mic_menu())
-        self.b_add = ib(lb, "➕", self._add_dialog, E("ed_tt_add"))
+        self.b_add = ib(lb, "plus", self._add_dialog, E("ed_tt_add"))
         sep(lb)
-        self.b_insp = ib(lb, "⚙", self._toggle_insp, E("ed_tt_insp"), fs=13)
+        self.b_insp = ib(lb, "gear", self._toggle_insp, E("ed_tt_insp"), fs=13)
 
         rb = tk.Frame(bar, bg=C_BG2)
         rb.pack(side="right", padx=8, pady=4)
-        IconBtn(rb, "❓", self._show_help, tip=E("ed_help_title")).pack(side="right", padx=1)
+        IconBtn(rb, "help", self._show_help, tip=E("ed_help_title")).pack(side="right", padx=1)
         tk.Frame(rb, bg=ui.mix(C_BG2, C_TEXT, 0.16), width=1, height=20).pack(side="right", padx=7)
         IconBtn(rb, "⤢", self._zoom_fit, tip=E("ed_tt_fit"), fs=13).pack(side="right", padx=1)
         IconBtn(rb, "+", lambda: self._zoom_at(1.25), tip=E("ed_tt_zin"), fs=14).pack(side="right", padx=1)
@@ -787,16 +795,16 @@ class VideoEditor(tk.Toplevel):
         tb.pack_propagate(False)
         self.time_lbl = tk.Label(tb, text="", bg=C_BG, fg=C_TEXT, font=("Consolas", 11, "bold"))
         self.time_lbl.pack(side="left", padx=16)
-        IconBtn(tb, "⛶", self._toggle_max, tip=E("ed_tt_max"), fs=13).pack(side="right", padx=14)
+        IconBtn(tb, "maximize", self._toggle_max, tip=E("ed_tt_max"), fs=13).pack(side="right", padx=14)
         mid = tk.Frame(tb, bg=C_BG)
         mid.place(relx=0.5, rely=0.5, anchor="center")
-        IconBtn(mid, "⏮", self._to_start, tip=E("ed_tt_start")).pack(side="left", padx=3)
+        IconBtn(mid, "prev", self._to_start, tip=E("ed_tt_start")).pack(side="left", padx=3)
         IconBtn(mid, "‹", lambda: self._nudge(-1), tip=E("ed_tt_prev"), fs=17).pack(side="left", padx=3)
-        self.play_btn = IconBtn(mid, "▶", self._toggle_play, tip=E("ed_tt_play"),
+        self.play_btn = IconBtn(mid, "play", self._toggle_play, tip=E("ed_tt_play"),
                                 size=42, fs=15, accent=True, round_=True)
         self.play_btn.pack(side="left", padx=8)
         IconBtn(mid, "›", lambda: self._nudge(1), tip=E("ed_tt_next"), fs=17).pack(side="left", padx=3)
-        IconBtn(mid, "⏭", self._to_end, tip=E("ed_tt_end")).pack(side="left", padx=3)
+        IconBtn(mid, "next", self._to_end, tip=E("ed_tt_end")).pack(side="left", padx=3)
 
         # ---- плеєр: канвас ШИРШИЙ за екран (поля VPAD) -> рамку масштабу видно й за кадром ----
         self.mid = tk.Frame(self, bg=C_BG)
@@ -842,7 +850,7 @@ class VideoEditor(tk.Toplevel):
 
     def _set_play_icon(self, on):
         try:
-            self.play_btn.set_icon("⏸" if on else "▶")
+            self.play_btn.set_icon("pause" if on else "play")
         except (tk.TclError, AttributeError):
             pass
 
@@ -1128,7 +1136,7 @@ class VideoEditor(tk.Toplevel):
             if not self._empty:
                 return
             cx, cy = self.VPAD + self.VW / 2, self.VPAD + self.VH / 2
-            c.create_text(cx, cy - 22, text="➕", fill=C_BLURPLE, font=(FONT, 34, "bold"), tags="emptyhint")
+            icons.draw(c, "plus", cx, cy - 22, 44, C_BLURPLE, tags="emptyhint", width=3)
             c.create_text(cx, cy + 26, text=E("ed_empty_hint"), fill=C_TEXT, font=(FONT, 11, "bold"),
                           justify="center", tags="emptyhint")
             c.tag_raise("emptyhint")
@@ -3620,7 +3628,7 @@ class VideoEditor(tk.Toplevel):
             if self._empty and p["src"] == 0:      # порожній проєкт: замість кліпа — запрошення
                 c.create_rectangle(cx1 + 1, y1 + 2, cx2 - 1, y2 - 2, fill=C_LANE, outline=C_MUTED,
                                    dash=(5, 4), width=1)
-                self._block_label(c, cx1 + 4, cx2, W, (y1 + y2) / 2, "➕  " + E("ed_empty_clip"), C_MUTED)
+                self._block_label(c, cx1 + 4, cx2, W, (y1 + y2) / 2, "" + E("ed_empty_clip"), C_MUTED)
                 continue
             if drag and drag["slot"] == slot:      # місце, звідки тягнемо кліп
                 c.create_rectangle(cx1 + 1, y1 + 2, cx2 - 1, y2 - 2, outline=C_MUTED,
@@ -3631,7 +3639,7 @@ class VideoEditor(tk.Toplevel):
             if fx.g(p, "novideo"):          # «тільки звук»: замість кадрів — темна смуга
                 c.create_rectangle(cx1 + 1, y1, cx2 - 1, y2, fill="#16171b", outline="")
                 if cx2 - cx1 > 60:
-                    self._block_label(c, cx1, cx2, W, (y1 + y2) / 2 - 8, "🎵 " + E("ed_audio_only"), C_MUTED)
+                    self._block_label(c, cx1, cx2, W, (y1 + y2) / 2 - 8, "" + E("ed_audio_only"), C_MUTED)
             else:
                 self._draw_clip_strip(c, cx1 + 1, cx2 - 1, p, y1)
             # маска: кадр, що вилазить за кліп, накриваємо (наступний кліп ляже зверху)
@@ -3663,21 +3671,19 @@ class VideoEditor(tk.Toplevel):
                 elif p["speed"] != 1.0:
                     lab += f"  {p['speed']:g}×"
                 if p["mute"]:
-                    lab += "  🔇"
+                    lab += "  ⊘"
                 if p.get("revof"):
                     lab += "  ⇄"
                 if fx.g(p, "vfx") != "none":
-                    lab += "  ✦"
+                    lab += "  ◇"
                 if self._is_transformed(p):
-                    lab += "  🔍"
+                    lab += "  ⤢"
                 if not fx.look_default(p):
-                    lab += "  🎨"
+                    lab += "  ◑"
                 if fx.g(p, "fin") > 0.01 or fx.g(p, "fout") > 0.01:
                     lab += "  ◐"
                 if not fx.afx_default(p):
-                    lab += "  🎛"
-                if self._src(p)["kind"] == "image":
-                    lab = "🖼 " + lab
+                    lab += "  ≋"
                 tx = max(cx1 + (14 if sel else 6), LX + 6)
                 tid = c.create_text(tx + 3, y1 + 11, anchor="w", text=lab, fill="#ffffff",
                                     font=(FONT, 8, "bold"))
@@ -3827,7 +3833,7 @@ class VideoEditor(tk.Toplevel):
             m.add_command(label=E("ed_mic_none"), state="disabled")
         cur = self.cfg.get("mic_device")
         for name in mics:
-            m.add_command(label=("🎙  " + name + ("   ✓" if name == cur else "")),
+            m.add_command(label=("" + name + ("   ✓" if name == cur else "")),
                           command=lambda n=name: self._set_mic(n))
         b = self.b_mic
         self._popup(m, b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
@@ -3865,7 +3871,7 @@ class VideoEditor(tk.Toplevel):
                      "t0": time.monotonic(), "dev": dev}
         dc_core.dlog(f"MIC start dev={dev!r} at={self._rec['at']:.2f}")
         self.b_mic.set_on(True)
-        self.b_mic.set_icon("⏺")
+        self.b_mic.set_icon("record")
         if not self.playing:                 # озвучка під відео, як у CapCut
             self._toggle_play()
         self._rec_tick()
@@ -3879,7 +3885,7 @@ class VideoEditor(tk.Toplevel):
             dc_core.dlog("MIC died: " + err)
             self._rec = None
             self.b_mic.set_on(False)
-            self.b_mic.set_icon("🎙")
+            self.b_mic.set_icon("mic")
             self.info_lbl.config(text=E("ed_mic_fail"), fg=C_RED)
             return
         t = time.monotonic() - r["t0"]
@@ -3898,7 +3904,7 @@ class VideoEditor(tk.Toplevel):
             except Exception:
                 pass
         self.b_mic.set_on(False)
-        self.b_mic.set_icon("🎙")
+        self.b_mic.set_icon("mic")
         if self.playing:
             self._pause()
         try:
@@ -3911,7 +3917,7 @@ class VideoEditor(tk.Toplevel):
             return
         self._push_undo()
         sn = {"path": r["path"], "at": r["at"], "dur": d, "s": 0.0, "fdur": d, "vol": 1.0,
-              "name": f"🎙 {E('ed_voice')} {self._rec_n}", "env": None, "fin": 0.0, "fout": 0.0}
+              "name": f"{E('ed_voice')} {self._rec_n}", "env": None, "fin": 0.0, "fout": 0.0}
         self.snds.append(sn)
         self._gen_snd_env(sn)
         self._select(("snd", len(self.snds) - 1))
@@ -3995,7 +4001,7 @@ class VideoEditor(tk.Toplevel):
                 self._set_progress(None, "")
                 self._push_undo()
                 sn = {"path": wav, "at": at, "dur": d, "s": 0.0, "fdur": d, "vol": 1.0,
-                      "name": "\U0001f5e3 " + txt[:24], "env": None, "fin": 0.0, "fout": 0.0}
+                      "name": "" + txt[:24], "env": None, "fin": 0.0, "fout": 0.0}
                 self.snds.append(sn)
                 self._gen_snd_env(sn)
                 self._redraw()
@@ -4056,7 +4062,7 @@ class VideoEditor(tk.Toplevel):
             y1, y2 = OVL_Y + 2, OVL_Y + OVL_H - 2
             c.create_polygon(host._rr_pts(x1, y1, x2, y2, 6), smooth=True, fill=C_OVL, outline="")
             c.create_rectangle(x1, y1, x2, y2, outline=C_HANDLE, width=2)
-            c.create_text(max(x1 + 8, LX + 8), (y1 + y2) / 2, anchor="w", text="🎭  " + E("ed_drop_ovl"),
+            c.create_text(max(x1 + 8, LX + 8), (y1 + y2) / 2, anchor="w", text="" + E("ed_drop_ovl"),
                           fill="#10121a", font=(FONT, 8, "bold"))
             return
         others = [r for r in self._clip_rects if r[0] != d["slot"]]
@@ -4094,10 +4100,9 @@ class VideoEditor(tk.Toplevel):
                     h = max(0.5, a * (mid - y1 - 2))
                     c.create_line(xx, mid - h, xx, mid + h, fill="#2a0d45", width=1)
                     xx += 2
-            mut = " 🔇" if o["mute"] else ""
-            ic = "☺" if o.get("sticker") else "🎭"
+            mut = "  · " + E("ov_no_audio") if o["mute"] else ""
             lay = f"[{i + 1}] " if len(self.ovls) > 1 else ""
-            self._block_label(c, x1, x2, W, (y1 + y2) / 2, f"{lay}{ic} {src['name']}{mut}", "#10121a")
+            self._block_label(c, x1, x2, W, (y1 + y2) / 2, f"{lay}{src['name']}{mut}", "#10121a")
             if sel:
                 c.create_polygon(host._rr_pts(x1, y1, x2, y2, 6), smooth=True, fill="",
                                  outline=C_HANDLE, width=2)
@@ -4163,7 +4168,7 @@ class VideoEditor(tk.Toplevel):
                     if LX <= bx <= W:
                         c.create_oval(bx - 2.5, y2 - 7, bx + 2.5, y2 - 2, fill="#ffd23f", outline="")
             v = "" if sn["vol"] == 1.0 else f" · {fx.vol_label(sn['vol'])}"
-            self._block_label(c, x1, x2, W, (y1 + y2) / 2, f"🎵 {sn['name']}{v}", "#071a0e")
+            self._block_label(c, x1, x2, W, (y1 + y2) / 2, f"{sn['name']}{v}", "#071a0e")
             if sel:
                 c.create_polygon(host._rr_pts(x1, y1, x2, y2, 6), smooth=True, fill="",
                                  outline=C_HANDLE, width=2)
@@ -4179,8 +4184,8 @@ class VideoEditor(tk.Toplevel):
         c.create_rectangle(0, 0, LX, TL_TOTAL_H, fill=C_RULER, outline="")
         c.create_line(LX - 0.5, 0, LX - 0.5, TL_TOTAL_H, fill="#2a2c33")
         c.create_text(LX / 2, TXT_Y + TXT_H / 2, text="T", fill=C_MUTED, font=(FONT, 11, "bold"))
-        for y, h, ic in ((OVL_Y, OVL_H, "🎭"), (TL_Y, TLH, "🎬"), (SND_Y, SND_H, "🎵")):
-            c.create_text(LX / 2, y + h / 2, text=ic, fill=C_MUTED, font=(FONT, 11))
+        for y, h, ic in ((OVL_Y, OVL_H, "layers"), (TL_Y, TLH, "film"), (SND_Y, SND_H, "audio")):
+            icons.draw(c, ic, LX / 2, y + h / 2, 16, C_MUTED)
 
     def _draw_playhead(self, c, W):
         x = self._x_of(self._playhead_montage_t())
@@ -4246,7 +4251,7 @@ class VideoEditor(tk.Toplevel):
             self.b_speed.set_state("normal" if vid and not self.busy else "disabled")
             self.b_mute.set_state("normal" if vid and src["has_audio"] and not self.busy
                                   else "disabled")
-            self.b_mute.set_icon("🔇" if p["mute"] else "🔊")
+            self.b_mute.set_icon("mute" if p["mute"] else "sound")
             self.b_ovl.set_state("normal" if len(self.order) > 1 and not self.busy else "disabled")
             self.b_add.set_state("disabled" if self.busy else "normal")
             inside = p["s"] + eps < self.cur < p["e"] - eps
@@ -4527,7 +4532,7 @@ class VideoEditor(tk.Toplevel):
         o = self.ovls[i]
         src = self.sources[o["src"]]
         m = self._menu_new()
-        m.add_command(label=f"🎭  {src['name']}", state="disabled")
+        m.add_command(label=f"{src['name']}", state="disabled")
         if src["kind"] == "video" and src["has_audio"]:
             m.add_command(label=(E("ed_unmute") if o["mute"] else E("ed_mute")),
                           command=self._ovl_mute)
@@ -4548,14 +4553,14 @@ class VideoEditor(tk.Toplevel):
         self._req_draw()
         sn = self.snds[i]
         m = self._menu_new()
-        m.add_command(label=f"🎵  {sn['name']}", state="disabled")
+        m.add_command(label=f"{sn['name']}", state="disabled")
         m.add_command(label=E("ed_listen"), command=lambda: self._preview_sound(sn))
         if self._snd_cuttable(i, self._playhead_montage_t()):
             m.add_command(label=E("ed_cut_here") + "      S",
                           command=lambda: self._cut_snd(i, self._playhead_montage_t()))
         vol = self._menu_new()
         for v in (0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 10.0, 100.0, 10 ** (888 / 20.0)):
-            vol.add_command(label=(fx.vol_label(v) + ("  💀" if v > 100 else "")
+            vol.add_command(label=(fx.vol_label(v) + ("  !" if v > 100 else "")
                                    + ("   ✓" if abs(sn["vol"] - v) <= 1e-9 * v else "")),
                             command=lambda v=v: self._set_snd_vol(i, v))
         m.add_cascade(label=E("ed_volume", v=fx.vol_label(sn['vol'])), menu=vol)
@@ -5851,13 +5856,13 @@ class VideoEditor(tk.Toplevel):
         target = float(self.cfg["target_mb"])
         if getattr(self, "_xfmt", "video") == "audio":
             kb = self._mp3_kbps(total, target)
-            self.info_lbl.config(text=(f"🎵 MP3 · {kb} kbps" if kb else E("ed_q_long")),
+            self.info_lbl.config(text=(f"MP3 · {kb} kbps" if kb else E("ed_q_long")),
                                  fg=(C_GREEN if kb >= 128 else C_WARN if kb else C_RED))
             self.export_btn.config(state=("normal" if kb else "disabled"))
             return
         if getattr(self, "_xfmt", "video") == "gif":
             okg = total <= 30
-            self.info_lbl.config(text=("🎞 GIF" if okg else dc_core._t("core_gif_long")),
+            self.info_lbl.config(text=("GIF" if okg else dc_core._t("core_gif_long")),
                                  fg=(C_GREEN if okg else C_RED))
             self.export_btn.config(state=("normal" if okg else "disabled"))
             return
@@ -6385,7 +6390,7 @@ class VideoEditor(tk.Toplevel):
     # ------------------------------ формат збереження: відео / звук / GIF ---- #
     def _update_fmt(self):
         try:
-            self.fmt_btn.config(text={"video": "🎬 MP4 ▾", "audio": "🎵 MP3 ▾", "gif": "🎞 GIF ▾"}[self._xfmt])
+            self.fmt_btn.config(text={"video": "MP4 ▾", "audio": "MP3 ▾", "gif": "GIF ▾"}[self._xfmt])
             self.export_btn.config(text={"video": E("ed_export"), "audio": E("ed_export_audio"),
                                          "gif": E("ed_export_gif")}[self._xfmt])
         except (tk.TclError, AttributeError):
@@ -6600,8 +6605,8 @@ class VideoEditor(tk.Toplevel):
             if not self.busy or not self.joke_lbl.winfo_exists():
                 self.joke_lbl.config(text="")
                 return
-            eff = getattr(self, "_jokes_eff", None) or ["💡"]
-            self.joke_lbl.config(text="💡  " + eff[self._joke_i % len(eff)])
+            eff = getattr(self, "_jokes_eff", None) or [""]
+            self.joke_lbl.config(text=icons.plain(eff[self._joke_i % len(eff)])[0])
             self._joke_i += 1
         except (tk.TclError, AttributeError):
             return

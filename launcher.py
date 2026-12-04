@@ -304,9 +304,9 @@ INST_L = {
                folder="Папка встановлення:", browse="Огляд…",
                desk="Ярлик на робочому столі",
                auto="Запускати разом з Windows (фонове стиснення)",
-               install="Встановити  ⬇", cancel="Скасувати", installing="Встановлюю…",
+               install="Встановити", cancel="Скасувати", installing="Встановлюю…",
                done="Готово! Програма встановлена ✓", installed_in="Встановлено у: ",
-               launch="Запустити зараз  ▶", close="Закрити",
+               launch="Запустити зараз", close="Закрити",
                copying="Копіюю програму…", downloading="Скачую файли програми з GitHub…",
                files_ok="Готово: файли на місці (оновлено {n}).",
                mk_short="Створюю ярлики…", reg="Реєструю в «Програми та засоби»…",
@@ -315,14 +315,14 @@ INST_L = {
                u_q="Видалити Discord Auto-Compress?",
                u_body="Буде прибрано ярлики, автозапуск і папку:\n",
                u_purge="Видалити також мої налаштування і статистику",
-               u_del="Видалити", u_done="Видалено. Папка зникне за кілька секунд. 👋"),
+               u_del="Видалити", u_done="Видалено. Папка зникне за кілька секунд."),
     "ru": dict(win="Установка", sub="Инсталлятор скачает все файлы программы в выбранную папку\n(всё видно, без скрытых папок) и добавит деинсталлятор.",
                folder="Папка установки:", browse="Обзор…",
                desk="Ярлык на рабочем столе",
                auto="Запускать вместе с Windows (фоновое сжатие)",
-               install="Установить  ⬇", cancel="Отмена", installing="Устанавливаю…",
+               install="Установить", cancel="Отмена", installing="Устанавливаю…",
                done="Готово! Программа установлена ✓", installed_in="Установлено в: ",
-               launch="Запустить сейчас  ▶", close="Закрыть",
+               launch="Запустить сейчас", close="Закрыть",
                copying="Копирую программу…", downloading="Скачиваю файлы программы с GitHub…",
                files_ok="Готово: файлы на месте (обновлено {n}).",
                mk_short="Создаю ярлыки…", reg="Регистрирую в «Программы и компоненты»…",
@@ -331,14 +331,14 @@ INST_L = {
                u_q="Удалить Discord Auto-Compress?",
                u_body="Будут убраны ярлыки, автозапуск и папка:\n",
                u_purge="Удалить также мои настройки и статистику",
-               u_del="Удалить", u_done="Удалено. Папка исчезнет через пару секунд. 👋"),
+               u_del="Удалить", u_done="Удалено. Папка исчезнет через пару секунд."),
     "en": dict(win="Setup", sub="The installer downloads all program files into the chosen folder\n(everything visible, no hidden dirs) and adds an uninstaller.",
                folder="Install folder:", browse="Browse…",
                desk="Desktop shortcut",
                auto="Start with Windows (background compression)",
-               install="Install  ⬇", cancel="Cancel", installing="Installing…",
+               install="Install", cancel="Cancel", installing="Installing…",
                done="Done! The app is installed ✓", installed_in="Installed to: ",
-               launch="Launch now  ▶", close="Close",
+               launch="Launch now", close="Close",
                copying="Copying the app…", downloading="Downloading program files from GitHub…",
                files_ok="All files in place (updated {n}).",
                mk_short="Creating shortcuts…", reg="Registering in Apps & Features…",
@@ -347,7 +347,7 @@ INST_L = {
                u_q="Uninstall Discord Auto-Compress?",
                u_body="Shortcuts, autostart and this folder will be removed:\n",
                u_purge="Also delete my settings and statistics",
-               u_del="Uninstall", u_done="Removed. The folder disappears in a few seconds. 👋"),
+               u_del="Uninstall", u_done="Removed. The folder disappears in a few seconds."),
 }
 LANG_NAMES = (("uk", "Українська"), ("ru", "Русский"), ("en", "English"))
 
@@ -472,7 +472,7 @@ def run_installer():
                                font=(F, 9, "bold"), padx=12, pady=4,
                                command=lambda c=code: switch(c))
             b.pack(side="left", padx=3)
-        tkinter.Label(body, text="⬇  Discord Auto-Compress", bg=BG, fg=TEXT,
+        tkinter.Label(body, text="Discord Auto-Compress", bg=BG, fg=TEXT,
                       font=(F, 16, "bold")).pack(pady=(10, 2))
         tkinter.Label(body, text=T["sub"], bg=BG, fg=MUTED, font=(F, 9),
                       justify="center").pack()
@@ -567,7 +567,7 @@ def run_uninstaller():
     d = exe_dir()
     T = INST_L[_cfg_lang()]   # мовою, яку юзер обрав при встановленні/у програмі
     r = _win(f'{T["u_del"]} — {APP_TITLE}', 480, 260)
-    tkinter.Label(r, text="🗑  " + T["u_q"], bg=BG, fg=TEXT,
+    tkinter.Label(r, text="" + T["u_q"], bg=BG, fg=TEXT,
                   font=(F, 14, "bold")).pack(pady=(24, 4))
     tkinter.Label(r, text=T["u_body"] + d, bg=BG, fg=MUTED, font=(F, 9),
                   justify="center").pack()

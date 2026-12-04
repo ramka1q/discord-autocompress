@@ -238,3 +238,8 @@ body.ov #app { height: 100vh; }
 
 ::selection { background: #f5f5f2; color: #000; }
 .ovc .entry input { width: 130px; }
+/* лінійні іконки (icons.py -> ST.icons) замість емодзі */
+.nav .ic { display: flex; justify-content: center; align-items: center; }
+.nav .ic svg, .news-item .ico svg, .icon-btn svg { display: block; }
+.fact .label svg { display: block; margin-top: 2px; }
+b > svg.oi { vertical-align: -2px; }

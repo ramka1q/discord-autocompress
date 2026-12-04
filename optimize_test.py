@@ -30,7 +30,7 @@ TXT = {
                fps_good="Швидкість кодування: {f} к/с — добре",
                fps_slow="Швидкість кодування: {f} к/с — повільно, стиснення довге",
                v_ok="Все оптимально ✓ — програма працюватиме швидко.",
-               v_mid="Працездатно, але є що покращити (див. ⚠ вище).",
+               v_mid="Працездатно, але є що покращити (див. «!» вище).",
                v_bad="Є проблеми — виправ пункти з ✗."),
     "ru": dict(ff_ok="ffmpeg и ffprobe найдены",
                ff_no="ffmpeg НЕ найден — установи: winget install Gyan.FFmpeg",
@@ -45,7 +45,7 @@ TXT = {
                fps_good="Скорость кодирования: {f} к/с — хорошо",
                fps_slow="Скорость кодирования: {f} к/с — медленно, сжатие долгое",
                v_ok="Всё оптимально ✓ — программа будет работать быстро.",
-               v_mid="Работает, но есть что улучшить (см. ⚠ выше).",
+               v_mid="Работает, но есть что улучшить (см. «!» выше).",
                v_bad="Есть проблемы — исправь пункты с ✗."),
     "en": dict(ff_ok="ffmpeg and ffprobe found",
                ff_no="ffmpeg NOT found — install it: winget install Gyan.FFmpeg",
@@ -60,7 +60,7 @@ TXT = {
                fps_good="Encoding speed: {f} fps — good",
                fps_slow="Encoding speed: {f} fps — slow, compression will take a while",
                v_ok="Everything is optimal ✓ — the app will be fast.",
-               v_mid="Works, but could be better (see ⚠ above).",
+               v_mid="Works, but could be better (see '!' above).",
                v_bad="There are problems — fix the ✗ items."),
 }
 
@@ -98,7 +98,7 @@ def run(progress_cb=None, lang="uk"):
         lines.append(("✓", T["fp_ok"]))
         score += 1
     else:
-        lines.append(("⚠", T["fp_no"]))
+        lines.append(("!", T["fp_no"]))
 
     # 3) ядра CPU
     p(30)
@@ -107,7 +107,7 @@ def run(progress_cb=None, lang="uk"):
         lines.append(("✓", T["cpu_ok"].format(n=cores)))
         score += 1
     else:
-        lines.append(("⚠", T["cpu_low"].format(n=cores)))
+        lines.append(("!", T["cpu_low"].format(n=cores)))
 
     # 4) реальний бенчмарк кодування
     if not have_ff:
@@ -147,7 +147,7 @@ def run(progress_cb=None, lang="uk"):
         lines.append(("✓", T["fps_good"].format(f=f"{fps:.0f}")))
         score += 1
     else:
-        lines.append(("⚠", T["fps_slow"].format(f=f"{fps:.0f}")))
+        lines.append(("!", T["fps_slow"].format(f=f"{fps:.0f}")))
 
     p(100)
     if score >= max_score:

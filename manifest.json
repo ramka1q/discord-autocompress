@@ -4,6 +4,7 @@
     "assets/moon_110.png",
     "webov.py",
     "wv2.py",
+    "icons.py",
     "WebView2Loader.dll",
     "webui.py",
     "webui/moon.js",

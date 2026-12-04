@@ -19,7 +19,6 @@ import ctypes
 import json
 import os
 import queue
-import re
 import sys
 import threading
 import time
@@ -32,6 +31,7 @@ import themes
 import ui
 import media
 import i18n
+import icons
 import jokes
 import stats
 
@@ -49,20 +49,9 @@ FONT = themes.FONT
 LANG = "en"
 THEME = "mono"
 
-# Емодзі у вікні стиснення не показуємо (на прохання користувача). З текстів вони прибираються,
-# а значки кнопок і кружка — прості лінійні іконки за іменем: у веб-дизайні їх малює сторінка
-# (SVG), у звичайному вікні — лінії на канвасі (_draw_icon). ✓ ✕ ✗ і стрілки — не емодзі, лишаються.
-_EMOJI = "[\U0001F000-\U0001FFFF\u2300-\u23FF\u25B6\u25C0\u2600-\u2712\u2714\u2716\u2718-\u27BF\u2B00-\u2BFF\uFE0F\u200D]"
-_EMOJI_RE = re.compile("[ \t]*(?:" + _EMOJI + ")+[ \t]*")
-ICON_OF = {"▶": "play", "🧩": "parts", "⚖": "balance", "✂": "cut", "🗜": "shrink", "🎬": "video",
-           "🖼": "image", "🎵": "audio", "⚠": "warn", "✏": "edit"}
-
-
-def plain(text):
-    """(текст без емодзі, ім'я іконки або None) — іконка з першого знайомого емодзі."""
-    text = str(text)
-    icon = next((ICON_OF[ch] for ch in text if ch in ICON_OF), None)
-    return _EMOJI_RE.sub(" ", text).strip(), icon
+# Емодзі у вікні стиснення не показуємо (на прохання користувача): тексти чистить icons.plain,
+# а значки кнопок і кружка — прості лінійні іконки за іменем з icons.py (у веб-дизайні — SVG).
+plain = icons.plain
 
 
 def apply_theme(name: str):
@@ -653,34 +642,7 @@ class Overlay(tk.Toplevel):
 
     def _draw_icon(self, name, cx, cy, size, color, tags):
         """Лінійна іконка на канвасі (замість емодзі) — та сама, що SVG у веб-дизайні."""
-        c, k = self.canvas, size / 24.0
-        P = lambda *xy: [cx + (v - 12) * k if i % 2 == 0 else cy + (v - 12) * k for i, v in enumerate(xy)]
-        w = max(1.5, 1.8 * k)
-        ln = dict(fill=color, width=w, capstyle="round", joinstyle="round", tags=tags)
-        ov = dict(outline=color, width=w, tags=tags)
-        if name == "video":
-            c.create_line(*P(6, 5, 18, 5, 21, 8, 21, 16, 18, 19, 6, 19, 3, 16, 3, 8, 6, 5), **ln)
-            c.create_polygon(*P(10, 9, 15, 12, 10, 15), fill=color, outline=color, tags=tags)
-        elif name == "image":
-            c.create_line(*P(6, 4, 18, 4, 21, 7, 21, 17, 18, 20, 6, 20, 3, 17, 3, 7, 6, 4), **ln)
-            c.create_oval(*P(7, 8, 11, 12), **ov)
-            c.create_line(*P(21, 15, 16, 10, 6, 20), **ln)
-        elif name == "audio":
-            c.create_line(*P(9, 18, 9, 5, 20, 3, 20, 16), **ln)
-            c.create_oval(*P(3, 15, 9, 21), **ov)
-            c.create_oval(*P(14, 13, 20, 19), **ov)
-        elif name == "shrink":
-            c.create_line(*P(4, 14, 10, 14, 10, 20), **ln)
-            c.create_line(*P(20, 10, 14, 10, 14, 4), **ln)
-            c.create_line(*P(14, 10, 21, 3), **ln)
-            c.create_line(*P(3, 21, 10, 14), **ln)
-        elif name == "warn":
-            c.create_line(*P(12, 3, 22, 20, 2, 20, 12, 3), **ln)
-            c.create_line(*P(12, 9, 12, 14), **ln)
-            c.create_line(*P(12, 17, 12, 17.2), **ln)
-        elif name == "edit":
-            c.create_line(*P(4, 20, 5, 16, 16.5, 4.5, 19.5, 7.5, 8, 19, 4, 20), **ln)
-            c.create_line(*P(13, 20, 21, 20), **ln)
+        icons.draw(self.canvas, name, cx, cy, size, color, tags)
 
     def _chip(self, cx, cy, text, fg, fill, size=10, tag=None, pad=12, anchor="center", icon=None):
         """Заокруглений «чип» з текстом (і лінійною іконкою справа); повертає (x1, x2)."""
@@ -1577,7 +1539,7 @@ class ShrinkPill(tk.Toplevel):
         ui.round_rect(c, 3, 5, W - 1, H - 1, (H - 6) / 2, fill=ui.darken(a1, 0.55), outline="")
         ui.grad_round_rect(c, 1, 1, W - 3, H - 5, (H - 6) / 2, a1, a2)
         fg = ui.ink(ui.mix(a1, a2, 0.5))
-        c.create_text(26, (H - 4) / 2, text="🗜", font=(FONT, 14), fill=fg, anchor="w")
+        icons.draw(c, "shrink", 36, (H - 4) / 2, 20, fg)
         c.create_text(54, (H - 4) / 2, text=L("pill_shrink"), font=(FONT, 11, "bold"),
                       fill=fg, anchor="w")
         xc = W - 26

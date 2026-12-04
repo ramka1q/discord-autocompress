@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import filedialog
 
 import edit_fx as fx
+import icons
 
 
 def _mix(c1, c2, t):
@@ -39,8 +40,8 @@ _TR_ICON = {"fade": "◐", "fadeblack": "●", "fadewhite": "○", "slideleft": 
 
 class MediaPanel(tk.Frame):
     W = 300
-    CATS = [("media", "▣"), ("audio", "♪"), ("text", "T"), ("stickers", "☺"), ("effects", "✦"),
-            ("trans", "⧓"), ("filters", "◑")]
+    CATS = [("media", "film"), ("audio", "audio"), ("text", "text"), ("stickers", "smile"),
+            ("effects", "sparkle"), ("trans", "layers"), ("filters", "palette")]
 
     def __init__(self, parent, ed, P, E):
         super().__init__(parent, bg=P["bg2"], width=self.W)
@@ -90,7 +91,7 @@ class MediaPanel(tk.Frame):
             x = W * (i + 0.5) / n
             on = k == self.cat
             col = P["accent"] if on else P["text"]
-            c.create_text(x, 17, text=ic, fill=col, font=(P["font"], 13, "bold"))
+            icons.draw(c, ic, x, 17, 18, col)
             c.create_text(x, 37, text=self.E("mp_" + k), fill=col, font=(P["font"], 8))
             if on:
                 c.create_line(x - 16, 48, x + 16, 48, fill=P["accent"], width=2)
@@ -186,7 +187,7 @@ class MediaPanel(tk.Frame):
         top = tk.Frame(self.body, bg=self.P["bg2"])
         top.pack(fill="x", padx=12, pady=(12, 4))
         self._btn(top, "⊕  " + E("mp_import"), ed._add_dialog, primary=True).pack(side="left")
-        self._btn(top, "🎙  " + E("mp_record"), ed._toggle_rec).pack(side="left", padx=6)
+        self._btn(top, "" + E("mp_record"), ed._toggle_rec).pack(side="left", padx=6)
         srcs = [(i, s) for i, s in enumerate(ed.sources)
                 if s["kind"] in ("video", "image") and not (getattr(ed, "_empty", False) and i == 0)]
         if not srcs:
@@ -205,8 +206,8 @@ class MediaPanel(tk.Frame):
                     c.thumb_ref = im      # своє посилання: редактор міняє стрічку на детальнішу,
                     #                       і без нього стара картинка зникла б (чорна плитка)
                 else:
-                    c.create_text(w / 2, h / 2, text="🎬" if s["kind"] == "video" else "🖼",
-                                  fill=self.P["muted"], font=(self.P["font"], 16))
+                    icons.draw(c, "video" if s["kind"] == "video" else "image", w / 2, h / 2, 22,
+                               self.P["muted"])
                 if i in used:
                     c.create_rectangle(3, 3, 40, 15, fill="#000000", outline="")
                     c.create_text(21, 9, text=E("mp_added"), fill="#ffffff", font=(self.P["font"], 7))
@@ -228,8 +229,8 @@ class MediaPanel(tk.Frame):
             if paths:
                 ed._add_files(list(paths))
                 self.refresh(force=True)
-        self._btn(top, "♪  " + E("mp_add_music"), add_audio, primary=True).pack(side="left")
-        self._btn(top, "🎙  " + E("mp_record"), ed._toggle_rec).pack(side="left", padx=6)
+        self._btn(top, "" + E("mp_add_music"), add_audio, primary=True).pack(side="left")
+        self._btn(top, "" + E("mp_record"), ed._toggle_rec).pack(side="left", padx=6)
         if not ed.snds:
             self._hint(E("mp_audio_empty"))
             return
@@ -240,7 +241,7 @@ class MediaPanel(tk.Frame):
             row = tk.Frame(self.body, bg=P["accent"] if on else P["dark"], cursor="hand2")
             row.pack(fill="x", padx=12, pady=2)
             nm = sn["name"] if len(sn["name"]) <= 26 else sn["name"][:25] + "…"
-            a = tk.Label(row, text="♪  " + nm, bg=row.cget("bg"), fg="#ffffff" if on else P["text"],
+            a = tk.Label(row, text="" + nm, bg=row.cget("bg"), fg="#ffffff" if on else P["text"],
                          font=(P["font"], 9), anchor="w")
             a.pack(side="left", fill="x", expand=True, padx=8, pady=6)
             b = tk.Label(row, text=_dur(sn["dur"]), bg=row.cget("bg"), fg="#ffffff" if on else P["muted"],
@@ -333,13 +334,18 @@ class MediaPanel(tk.Frame):
         cur = fx.g(p, "vfx")
         self._title(E("mp_effects").upper())
         g = self._grid()
-        ic = {"none": "∅", "glitch": "▚", "vhs": "📼", "oldfilm": "🎞", "blur": "◌", "shake": "〰",
-              "chromatic": "◈", "flash": "⚡", "rainbow": "🌈", "invert": "◑", "sepia": "☕",
-              "edge": "✎", "pixel": "▦", "sharpen": "◆", "posterize": "▤", "bloom": "✺", "noise": "░"}
+        # ім'я з icons.py — намальована іконка; інакше простий геометричний символ (не емодзі)
+        ic = {"none": "∅", "glitch": "▚", "vhs": "video", "oldfilm": "film", "blur": "◌", "shake": "〰",
+              "chromatic": "◈", "flash": "bolt", "rainbow": "palette", "invert": "◑", "sepia": "image",
+              "edge": "edit", "pixel": "▦", "sharpen": "◆", "posterize": "▤", "bloom": "sparkle", "noise": "░"}
         for n, v in enumerate(fx.VFX):
             def draw(c, w, h, v=v):
                 c.create_rectangle(3, 3, w - 3, h - 3, fill="#2a2440", outline="")
-                c.create_text(w / 2, h / 2, text=ic.get(v, "✦"), fill="#ffffff", font=(P["font"], 17))
+                g = ic.get(v, "sparkle")
+                if g in icons.ICONS:
+                    icons.draw(c, g, w / 2, h / 2, 24, "#ffffff")
+                else:
+                    c.create_text(w / 2, h / 2, text=g, fill="#ffffff", font=(P["font"], 17))
             self._tile(g, n, 3, draw, E("vfx_" + v), lambda v=v: ed._media_set_vfx(v), selected=v == cur)
         self._hint(E("mp_vfx_hint"))
 
