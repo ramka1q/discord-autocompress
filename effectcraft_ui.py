@@ -200,7 +200,7 @@ class SetupDialog(tk.Toplevel):
         except Exception as e:
             dc_core.dlog("EFFECTCRAFT setup save fail " + repr(e))
         dc_core.dlog("EFFECTCRAFT setup: done -> " + exe)
-        effectcraft.install_panel(self.lang)
+        effectcraft.install_panel(self.lang, self.cfg)
         self._clear()
         self._text(self.T("ecs_done"), 86, size=12, bold=True)
         self._text(self.T("ecs_done_body", p=os.path.dirname(exe)), 116, muted=True)

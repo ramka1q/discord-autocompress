@@ -1820,7 +1820,7 @@ class Watcher:
         try:
             import effectcraft
             if effectcraft.find(self.cfg):
-                effectcraft.install_panel(LANG)
+                effectcraft.install_panel(LANG, self.cfg)
         except Exception as e:
             dc_core.dlog("EFFECTCRAFT panel fail " + repr(e))
 

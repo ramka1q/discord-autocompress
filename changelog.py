@@ -12,6 +12,12 @@ replaced — версія, яка замінила це оновлення кр�
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.5.28", "date": "2026-12-04 15:34", "items": [
+        {"icon": "bolt", "tab": None,
+         "uk": ("Експорт у Discord у рази швидший", "EffectCraft рендерив повні 1080p, а програма потім усе одно стискала відео під Discord до меншого розміру (5 хвилин у 20 МБ — до 240p). Тепер панель сама рахує цей розмір і одразу рендерить у ньому, тож довгі кліпи готові в рази швидше, а в Discord виглядають так само. Короткі кліпи, що влазять у хорошій якості, рендеряться повністю. У панелі є вибір «Розмір»: «Під Discord (швидше)» або «Повна якість», і панель його запам'ятовує."),
+         "ru": ("Экспорт в Discord в разы быстрее", "EffectCraft рендерил полные 1080p, а программа потом всё равно сжимала видео под Discord до меньшего размера (5 минут в 20 МБ — до 240p). Теперь панель сама считает этот размер и сразу рендерит в нём, поэтому длинные клипы готовы в разы быстрее, а в Discord выглядят так же. Короткие клипы, которые влезают в хорошем качестве, рендерятся полностью. В панели есть выбор «Размер»: «Под Discord (быстрее)» или «Полное качество», и панель его запоминает."),
+         "en": ("Export to Discord is several times faster", "EffectCraft rendered full 1080p, and then the app shrank the video for Discord anyway (5 minutes in 20 MB ends up 240p). Now the panel works out that size and renders straight at it, so long clips are ready several times faster and look the same in Discord. Short clips that fit in good quality still render in full. The panel has a Size choice, For Discord (faster) or Full quality, and remembers it.")},
+    ]},
     {"v": "3.5.27", "date": "2026-12-04 15:21", "items": [
         {"icon": "film", "tab": None,
          "uk": ("Скільки ще чекати на експорт", "Панель «Експорт у Discord» тепер щосекунди показує, скільки відсотків уже відрендерено і скільки часу лишилось, а в кінці пише «Готово». Поки йде рендер, кнопка неактивна, щоб випадково не запустити другий."),

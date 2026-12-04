@@ -171,7 +171,7 @@ def open_video(cfg, path=None, on_done=None):
     if not exe:
         return False
 
-    install_panel((cfg or {}).get("lang", "en"))
+    install_panel((cfg or {}).get("lang", "en"), cfg)
 
     def work():
         ok, msg = True, ""
@@ -224,16 +224,23 @@ def panels_dir():
                         "ScriptUI Panels")
 
 
-def panel_source(lang):
+def panel_source(lang, cfg=None):
     import i18n
-    T = {k: i18n.tr(lang, "ecp_" + k) for k in ("btn", "hint", "rendering", "done", "no_comp", "fail", "bg", "prog", "left")}
+    T = {k: i18n.tr(lang, "ecp_" + k) for k in ("btn", "hint", "rendering", "done", "no_comp", "fail", "bg", "prog",
+                                                  "left", "size", "size_auto", "size_full")}
     out = export_dir().replace("\\", "/")
+    cfg = cfg or {}
+    # ліміт Discord і звук — як у стисненні (dc_core): панель рахує, до якого розміру кадру
+    # програма все одно стисне відео, і одразу рендерить у ньому (у рази швидше)
+    lim = {"mb": float(cfg.get("target_mb") or 10), "akbps": int(cfg.get("audio_kbps") or 128),
+           "auto": cfg.get("auto_scale", True) is not False}
     return """// %s - created by Discord Auto-Compress (rewritten on every start; edits here are lost).
 // The button renders the active composition into the export folder; Discord Auto-Compress
 // notices the finished file, compresses it if it is over the Discord limit and pastes it into Discord.
 (function (me) {
     var OUT = %s;
     var T = %s;
+    var LIM = %s;
     function pad(n) { return (n < 10 ? "0" : "") + n; }
     function stamp() {
         var d = new Date();
@@ -262,6 +269,45 @@ def panel_source(lang):
             } catch (e) {}
         }
     }
+    // --- the same sums as dc_core.fit_bitrates / pick_auto_scale (keep them in step) ---
+    function ceilMb(t) { return Math.max(0.5, t - Math.max(0.2, t * 0.02)); }
+    function videoKbps(d, a, has) {
+        if (d <= 0) return null;
+        return Math.floor((ceilMb(LIM.mb) * 8 * 1024 * 1024 - (has ? a * 1000 * d : 0)) / d / 1000);
+    }
+    function fitAudio(d, has) {
+        var a = LIM.akbps, v = videoKbps(d, a, has), opts = [64, 48, 32, 24];
+        if (!has || a <= 0 || (v && v >= 150)) return a;
+        for (var i = 0; i < opts.length; i++) {
+            if (opts[i] >= a) continue;
+            a = opts[i];
+            v = videoKbps(d, a, has);
+            if (v && v >= 150) return a;
+        }
+        return a;
+    }
+    function discordShortSide(c, d) {
+        // 0 = the compression keeps the size; else the shorter side it scales the video to
+        if (!LIM.auto) return 0;
+        var h = Math.min(c.width, c.height), cands = [0], all = [1080, 720, 480, 360, 240];
+        for (var i = 0; i < all.length; i++) if (all[i] < h) cands.push(all[i]);
+        var has = c.hasAudio !== false, v = videoKbps(d, fitAudio(d, has), has) || 0;
+        for (var j = 0; j < cands.length; j++) {
+            var eff = cands[j] == 0 ? h : Math.min(cands[j], h);
+            if (v >= eff * 2.2) return cands[j];
+        }
+        return cands[cands.length - 1];
+    }
+    function renderFactor(c, d) {
+        // full / half / third / quarter: the smallest render that is still not below the Discord size
+        var s = discordShortSide(c, d), h = Math.min(c.width, c.height), f = 1;
+        if (!s) return 1;
+        for (var k = 2; k <= 4; k++) if (h / k >= s) f = k;
+        return f;
+    }
+    var RES = ["", "full", "half", "third", "quarter"];
+    var mode = "auto";
+    try { if (app.settings.haveSetting("Discord Auto-Compress", "size")) mode = app.settings.getSetting("Discord Auto-Compress", "size"); } catch (e) {}
     function exportActive() {
         var c = app.project.activeItem;
         if (!c || !(c instanceof CompItem)) return { err: T.no_comp };
@@ -275,6 +321,13 @@ def panel_source(lang):
             quiet(function () { it.outputModule(1).file = f; });
             quiet(function () { it.timeSpanStart = s; });
             quiet(function () { it.timeSpanDuration = d; });
+            var fct = mode == "full" ? 1 : renderFactor(c, d);
+            if (fct > 1) {
+                quiet(function () { it.setSettings({ resolution: RES[fct] }); });
+                // a smaller frame needs fewer bits: lighter file, faster encode (the compression follows)
+                try { __call("renderQueue.setOutputModule", { bitrate: Math.max(3000, Math.round(15000 / (fct * fct))) }); } catch (e) {}
+            }
+            sizeText = Math.round(c.width / fct) + "x" + Math.round(c.height / fct);
             if (background()) {
                 var started = false;
                 try {
@@ -299,11 +352,21 @@ def panel_source(lang):
     w.margins = 10;
     w.spacing = 8;
     var b = w.add("button", undefined, T.btn);
+    var row = w.add("group");
+    row.orientation = "row";
+    row.alignChildren = ["left", "center"];
+    row.add("statictext", undefined, T.size);
+    var dd = row.add("dropdownlist", undefined, [T.size_auto, T.size_full]);
+    dd.selection = mode == "full" ? 1 : 0;
+    dd.onChange = function () {
+        mode = dd.selection && dd.selection.index == 1 ? "full" : "auto";
+        try { app.settings.saveSetting("Discord Auto-Compress", "size", mode); } catch (e) {}
+    };
     var st = w.add("statictext", undefined, T.hint, { multiline: true });
     // Background render: once a second the panel reads the queue's progress and shows the percent and
     // the time left; it stops by itself when the render ends. EffectCraft runs scheduled tasks as code
     // strings in the script's global scope, hence the global name.
-    var task = null;
+    var task = null, sizeText = "";
     function clock(sec) {
         sec = Math.max(0, Math.round(sec));
         var h = Math.floor(sec / 3600), m = Math.floor(sec / 60) %% 60, s = sec %% 60;
@@ -313,7 +376,8 @@ def panel_source(lang):
         var pct = p.total ? Math.min(99, Math.floor(100 * p.done / p.total)) : 0;
         var left = (typeof p.remaining == "number") ? p.remaining
             : (p.done > 0 && p.total ? p.item_elapsed / p.done * (p.total - p.done) : null);
-        return T.prog.replace("{pct}", pct) + (left === null ? "" : T.left.replace("{t}", clock(left)));
+        return (sizeText ? sizeText + " · " : "") + T.prog.replace("{pct}", pct) +
+            (left === null ? "" : T.left.replace("{t}", clock(left)));
     }
     function stopTicking() {
         if (task !== null) { try { app.cancelTask(task); } catch (e) {} task = null; }
@@ -330,6 +394,8 @@ def panel_source(lang):
     }
     $.global.__dacExportTick = tick;
     w.progressText = progressText;
+    w.renderFactor = renderFactor;
+    w.sizeBox = dd;
     b.onClick = function () {
         b.enabled = false;
         st.text = T.rendering;
@@ -349,10 +415,10 @@ def panel_source(lang):
     if (w instanceof Window) { w.center(); w.show(); } else { w.layout.layout(true); }
     return w;
 })(this);
-""" % (PANEL, json.dumps(out, ensure_ascii=False), json.dumps(T, ensure_ascii=False))
+""" % (PANEL, json.dumps(out, ensure_ascii=False), json.dumps(T, ensure_ascii=False), json.dumps(lim))
 
 
-def install_panel(lang):
+def install_panel(lang, cfg=None):
     """Покласти (оновити) нашу панель у папку ScriptUI-панелей EffectCraft. Пише лише коли
     вміст змінився. Повертає шлях або None."""
     try:
@@ -360,7 +426,7 @@ def install_panel(lang):
         d = panels_dir()
         os.makedirs(d, exist_ok=True)
         p = os.path.join(d, PANEL)
-        src = panel_source(lang).encode("utf-8")
+        src = panel_source(lang, cfg).encode("utf-8")
         try:
             with open(p, "rb") as f:
                 if f.read() == src:
