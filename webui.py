@@ -170,13 +170,15 @@ class Bridge:
                                    for a, b, c, t in changelog.items(entry, L)]})
         keys = ("target_mb", "auto_scale", "block_paste", "auto_paste", "audio_kbps", "compress_video",
                 "compress_images", "compress_audio", "keep_local", "offer_shrink", "sound_done",
-                "notify_done", "encoder", "theme", "lang", "bench", "bench_at", "encoder_best")
+                "notify_done", "encoder", "theme", "lang", "bench", "bench_at", "encoder_best",
+                "editor_app")
         c = {k: self.cfg.get(k) for k in keys}
         sf = self.cfg.get("sound_file", "")
         return {
             "page": page, "version": changelog.VERSION, "released": changelog.RELEASED,
             "lang": L, "langs": [[k, i18n.LANG_NAMES[k]] for k in i18n.LANGS],
             "S": self.strings(), "cfg": c, "sound_custom": bool(sf and os.path.isfile(sf)),
+            "effectcraft": self._effectcraft_path(),
             "stats": {"files": d.get("files", 0), "saved_mb": d.get("saved_mb", 0.0),
                       "avg": stats.avg_percent(d) if d.get("files") else None,
                       "since": d.get("since"), "by_kind": d.get("by_kind", {}), "history": hist},
@@ -190,6 +192,25 @@ class Bridge:
             "themes": self._themes(),
             "donate": self._has_donate(),
         }
+
+    def _effectcraft_path(self):
+        try:
+            import effectcraft
+            return effectcraft.find(self.cfg) or ""
+        except Exception:
+            return ""
+
+    def act_pick_effectcraft(self, a):
+        def pick():
+            from tkinter import filedialog
+            return filedialog.askopenfilename(parent=self.w.root, title=i18n.tr(self.lang(), "ec_pick"),
+                                              filetypes=[("EffectCraft", "effectcraft.exe"), ("*.exe", "*.exe")])
+        p = self.on_tk(pick, wait=True)
+        if not p:
+            return {"ok": False}
+        cfg = dict(self.cfg, effectcraft_path=os.path.normpath(p))
+        self.on_tk(lambda: self.w._on_settings_save(cfg), wait=True, timeout=10)
+        return {"ok": True}
 
     @staticmethod
     def _has_donate():
@@ -230,7 +251,7 @@ class Bridge:
         allowed = {"target_mb": int, "auto_scale": bool, "block_paste": bool, "auto_paste": bool,
                    "audio_kbps": int, "compress_video": bool, "compress_images": bool,
                    "compress_audio": bool, "keep_local": str, "offer_shrink": bool, "sound_done": bool,
-                   "notify_done": bool, "encoder": str, "theme": str, "lang": str}
+                   "notify_done": bool, "encoder": str, "theme": str, "lang": str, "editor_app": str}
         cfg = dict(self.cfg)
         reload_page = False
         for k, v in changes.items():
@@ -243,6 +264,8 @@ class Bridge:
             if k == "audio_kbps":
                 v = max(0, min(320, v))
             if k == "lang" and v not in i18n.LANGS:
+                continue
+            if k == "editor_app" and v not in ("builtin", "effectcraft"):
                 continue
             if k in ("theme", "lang") and cfg.get(k) != v:
                 reload_page = True

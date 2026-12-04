@@ -55,7 +55,11 @@ const PAGES = {
       <h3>${esc(T("st_ready"))}</h3><div class="muted">${esc(T("st_ready_body", { mb: ST.cfg.target_mb }))}</div>
       ${s.files ? `<div class="stats label dim">${esc(T("st_ready_stats", { files: s.files, saved: fmtMB(s.saved_mb) }))}</div>` : ""}</div></section>`;
     h += card(T("st_editor_title"), T("st_editor_sub"), `<div class="btns"><button class="btn primary" data-do="open_editor">${esc(T("st_editor_open"))}</button>
-      <button class="btn" data-do="open_gallery">${esc(T("st_editor_gallery"))}</button></div>`);
+      <button class="btn" data-do="open_gallery">${esc(T("st_editor_gallery"))}</button></div>
+      <div class="label dim" style="margin:18px 0 8px">${esc(T("st_editor_app"))}</div>
+      ${seg("editor_app", [["builtin", T("ed_app_ours")], ["effectcraft", "EffectCraft"]])}
+      <div class="btns" style="margin-top:12px"><span class="muted" style="flex:1">${esc(ST.effectcraft ? T("ec_found", { p: ST.effectcraft }) : T("ec_missing"))}</span>
+      <button class="btn sm" data-do="pick_effectcraft">${esc(T("ec_pick"))}</button></div>`);
     h += card(T("limit_title"), T("st_limit_sub"), seg("target_mb", [[20, "20 " + T("unit_mb"), T("lim_free")], [25, "25 " + T("unit_mb"), ""],
       [50, "50 " + T("unit_mb"), T("lim_basic")], [500, "500 " + T("unit_mb"), T("lim_nitro")]]));
     h += card(T("st_behavior"), "", row(T("opt_autoscale"), T("st_autoscale_d"), "auto_scale") + row(T("opt_block"), T("st_block_d"), "block_paste")
@@ -350,7 +354,7 @@ document.addEventListener("click", async e => {
   if (a === "report") { live.report = T("checking"); render(); }
   const r = await act(a);
   if (a === "deps_check" && r.deps) { live.deps_now = r.deps; render(); }
-  if (a === "pick_sound" || a === "reset_sound") { ST = await api("/api/state?page=" + PAGE); S = ST.S; render(); }
+  if (a === "pick_sound" || a === "reset_sound" || a === "pick_effectcraft") { ST = await api("/api/state?page=" + PAGE); S = ST.S; render(); }
   if (el.dataset.then === "reload") { ST = await api("/api/state?page=" + PAGE); render(); }
   if (el.dataset.then === "close" || (PAGE === "gallery" && a === "open_editor")) hideWin();
 });

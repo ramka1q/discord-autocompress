@@ -240,7 +240,8 @@ def load_config() -> dict:
            "compress_video": True, "compress_images": True, "compress_audio": True,
            "keep_local": "ask", "offer_shrink": True, "sound_done": True,
            "sound_file": "", "notify_done": True,
-           "encoder": "auto", "encoder_best": "", "gpu_seen": False}
+           "encoder": "auto", "encoder_best": "", "gpu_seen": False,
+           "editor_app": "builtin", "effectcraft_path": ""}   # який редактор відкривати
     try:
         with open(CONFIG_PATH, encoding="utf-8") as f:
             saved = json.load(f)
@@ -1155,6 +1156,12 @@ class Overlay(tk.Toplevel):
         self._set_height(y + 50)
 
     def _open_trim(self):
+        try:
+            import effectcraft
+            if effectcraft.wanted(self.cfg) and effectcraft.open_video(self.cfg, self.file_path):
+                return self._close()           # монтаж і експорт — уже в EffectCraft
+        except Exception as e:
+            dc_core.dlog("EFFECTCRAFT route fail " + repr(e))
         try:
             info = dc_core.ffprobe_info(self.file_path)
         except Exception:

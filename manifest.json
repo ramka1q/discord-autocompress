@@ -5,6 +5,7 @@
     "webov.py",
     "wv2.py",
     "icons.py",
+    "effectcraft.py",
     "WebView2Loader.dll",
     "webui.py",
     "webui/moon.js",

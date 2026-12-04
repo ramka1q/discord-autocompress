@@ -12,6 +12,12 @@ replaced — версія, яка замінила це оновлення кр�
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.5.21", "date": "2026-12-04 13:09", "items": [
+        {"icon": "edit", "tab": "general",
+         "uk": ("EffectCraft замість нашого редактора", "У меню (Загальне → Редактор відео) з'явився перемикач «Наш / EffectCraft». Якщо вибрано EffectCraft, кнопка «Відкрити редактор», «Мої монтажі» і «Обрізати» у вікні стиснення відкривають EffectCraft, а відео одразу імпортується в нього з готовою композицією. Програма знаходить EffectCraft сама. Якщо не знайшла, можна вказати effectcraft.exe вручну, а доти відкривається наш редактор."),
+         "ru": ("EffectCraft вместо нашего редактора", "В меню (Общее → Редактор видео) появился переключатель «Наш / EffectCraft». Если выбран EffectCraft, кнопка «Открыть редактор», «Мои монтажи» и «Обрезать» в окне сжатия открывают EffectCraft, а видео сразу импортируется в него с готовой композицией. Программа находит EffectCraft сама. Если не нашла, можно указать effectcraft.exe вручную, а до тех пор открывается наш редактор."),
+         "en": ("EffectCraft instead of the built-in editor", "The menu (General → Video editor) has a new Built-in / EffectCraft switch. With EffectCraft selected, Open editor, My edits and Trim in the compress window open EffectCraft, and the video is imported right away with a ready composition. The app finds EffectCraft by itself. If it can't, you can point to effectcraft.exe, and until then the built-in editor opens.")},
+    ]},
     {"v": "3.5.20", "date": "2026-12-04 11:14", "items": [
         {"icon": "cut", "tab": None,
          "uk": ("Редактор: розрізи без зупинок, як у CapCut", "Поки грає один кліп, два запасні програвачі вже відкривають і декодують два наступні й чекають на їхньому першому кадрі. На розрізі програвачі просто міняються місцями, тож відео йде далі без паузи, навіть на коротких кліпах бітового монтажу. Повзунок рухається за власним годинником програвача й більше не чекає на нього, тому не смикається на розрізах."),

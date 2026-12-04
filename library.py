@@ -90,8 +90,20 @@ def _thumb(path, w=192, h=108) -> str:
     return out if os.path.exists(out) else ""
 
 
+def _effectcraft(watcher, path=None):
+    """Якщо в меню вибрано EffectCraft — відкрити його замість нашого редактора."""
+    try:
+        import effectcraft
+        return effectcraft.wanted(watcher.cfg) and effectcraft.open_video(watcher.cfg, path)
+    except Exception as e:
+        dc_core.dlog("EFFECTCRAFT route fail " + repr(e))
+        return False
+
+
 def open_editor(watcher, path, discord_hwnd=None):
     """Редактор для будь-якого відео (без вставки в Discord)."""
+    if _effectcraft(watcher, path):
+        return
     try:
         info = dc_core.ffprobe_info(path)
     except Exception:
@@ -119,6 +131,8 @@ def _placeholder() -> str:
 
 def open_empty_editor(watcher, discord_hwnd=None):
     """Редактор одразу, БЕЗ вибору файла — порожній проєкт (як новий проєкт у CapCut)."""
+    if _effectcraft(watcher):
+        return
     from editor import VideoEditor
     info = {"duration": 0.0, "width": 1280, "height": 720, "fps": 30.0, "has_audio": False}
     watcher.overlay_open = True

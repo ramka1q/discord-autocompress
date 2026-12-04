@@ -96,12 +96,13 @@ class SettingsApp:
         self.v_sound = tk.BooleanVar(w, c.get("sound_done", True))
         self.v_notify = tk.BooleanVar(w, c.get("notify_done", True))
         self.v_encoder = tk.StringVar(w, c.get("encoder", "auto"))
+        self.v_edapp = tk.StringVar(w, c.get("editor_app", "builtin"))
         self._sound_file = c.get("sound_file", "")                # свій .wav звук (пусто = звук Windows)
         self.v_theme = tk.StringVar(w, c.get("theme", "mono"))
         self.v_lang = tk.StringVar(w, c.get("lang", "en"))
         for v in (self.v_target, self.v_auto, self.v_block, self.v_paste, self.v_audio,
                   self.v_cv, self.v_ci, self.v_ca, self.v_keep, self.v_shrink, self.v_sound,
-                  self.v_notify, self.v_encoder):
+                  self.v_notify, self.v_encoder, self.v_edapp):
             v.trace_add("write", lambda *a: self._autosave())
 
     def _autosave(self):
@@ -499,6 +500,16 @@ class SettingsApp:
                 self._btn(row, self.T("st_editor_open"), self.on_editor).pack(side="left", padx=(0, 8))
             if self.on_gallery:
                 self._btn(row, self.T("st_editor_gallery"), self.on_gallery, primary=False).pack(side="left")
+            self._lbl(ce, self.T("st_editor_app"), size=9, bold=True).pack(anchor="w", pady=(14, 6))
+            ui.Segmented(ce, [("builtin", self.T("ed_app_ours")), ("effectcraft", "EffectCraft")],
+                         self.v_edapp, self.P, min_seg=120).pack(anchor="w")
+            erow = tk.Frame(ce, bg=ce.cget("bg"))
+            erow.pack(fill="x", pady=(8, 0))
+            self._ec_lbl = self._lbl(erow, "", size=9, muted=True, wrap=self._content_w() - 260)
+            self._ec_lbl.pack(side="left")
+            self._btn(erow, self.T("ec_pick"), self._pick_effectcraft, primary=False, small=True)\
+                .pack(side="right")
+            self._refresh_ec_lbl()
 
         c = self._card(f, self.T("limit_title"), self.T("st_limit_sub"))
         opts = [(20, "20 " + self.T("unit_mb")), (25, "25 " + self.T("unit_mb")),
@@ -1006,6 +1017,26 @@ class SettingsApp:
             self._lbl(row, fact, size=10, wrap=self._content_w() - 110).pack(side="left", fill="x")
 
     # ---- свій звук «готово» ----
+    def _refresh_ec_lbl(self):
+        try:
+            import effectcraft
+            p = effectcraft.find(self.cfg)
+            self._ec_lbl.config(text=self.T("ec_found", p=p) if p else self.T("ec_missing"))
+        except Exception:
+            pass
+
+    def _pick_effectcraft(self):
+        p = filedialog.askopenfilename(parent=self.win, title=self.T("ec_pick"),
+                                       filetypes=[("EffectCraft", "effectcraft.exe"), ("*.exe", "*.exe")])
+        if not p:
+            return
+        self.cfg = dict(self._collect(), effectcraft_path=os.path.normpath(p))
+        try:
+            self.on_save(self.cfg)
+        except Exception:
+            pass
+        self._refresh_ec_lbl()
+
     def _refresh_sound_lbl(self):
         try:
             has = bool(self._sound_file) and os.path.isfile(self._sound_file)
@@ -1434,6 +1465,7 @@ class SettingsApp:
         g("compress_audio", self.v_ca); g("keep_local", self.v_keep)
         g("offer_shrink", self.v_shrink); g("sound_done", self.v_sound)
         g("notify_done", self.v_notify); g("encoder", self.v_encoder)
+        g("editor_app", self.v_edapp)
         try:   # аудіо-бітрейт завжди в розумних межах (раніше можна було ввести будь-що)
             c["audio_kbps"] = max(0, min(320, int(c.get("audio_kbps", 128))))
         except (TypeError, ValueError):
