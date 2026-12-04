@@ -12,6 +12,12 @@ replaced — версія, яка замінила це оновлення кр�
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.5.24", "date": "2026-12-04 14:54", "items": [
+        {"icon": "check", "tab": None,
+         "uk": ("«Експорт у Discord» більше не падає з помилкою", "У вікні EffectCraft кнопка писала «invalid parameters for renderQueue…» і нічого не рендерила. EffectCraft сварився, коли панель задавала ту саму довжину рендера, що вже стояла. Тепер це не помилка, і рендер іде далі."),
+         "ru": ("«Экспорт в Discord» больше не падает с ошибкой", "В окне EffectCraft кнопка писала «invalid parameters for renderQueue…» и ничего не рендерила. EffectCraft ругался, когда панель задавала ту же длину рендера, что уже стояла. Теперь это не ошибка, и рендер идёт дальше."),
+         "en": ("Export to Discord no longer fails", "In the EffectCraft window the button said \"invalid parameters for renderQueue…\" and rendered nothing. EffectCraft complained when the panel set the same render length that was already there. That is no longer an error and the render goes on.")},
+    ]},
     {"v": "3.5.23", "date": "2026-12-04 14:45", "items": [
         {"icon": "film", "tab": None,
          "uk": ("Кнопка «Експорт у Discord» в EffectCraft", "У EffectCraft з'явилась панель із кнопкою «Експорт у Discord». Вона рендерить активну композицію (робочу область), а програма сама підхоплює готовий файл: якщо він влазить у ліміт, одразу вставляє його в Discord, якщо ні, стискає й тоді вставляє. Надіслати лишається тобі (Enter). Панель відкривається сама, коли програма вперше відкриває EffectCraft, а потім її видно в меню Window. Якщо Discord закритий, файл чекає в буфері обміну: Ctrl+V у Discord, і завеликий стиснеться, як завжди."),

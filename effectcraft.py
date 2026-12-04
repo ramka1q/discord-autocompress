@@ -243,6 +243,10 @@ def panel_source(lang):
         s = String(s).replace(/[\\\\\\/:*?"<>|\\u0000-\\u001f]/g, "_").replace(/^[\\s.]+|[\\s.]+$/g, "");
         return (s || "clip").substr(0, 48);
     }
+    // a setter whose value is already there throws "nothing to change" in EffectCraft: that is fine
+    function quiet(fn) {
+        try { fn(); } catch (e) { if (!/nothing to change/i.test(String(e))) throw e; }
+    }
     function exportActive() {
         var c = app.project.activeItem;
         if (!c || !(c instanceof CompItem)) return { err: T.no_comp };
@@ -251,9 +255,9 @@ def panel_source(lang):
         var f = new File(OUT + "/" + clean(c.name) + "_" + stamp() + ".mp4");
         var rq = app.project.renderQueue, it = rq.items.add(c);
         try {
-            it.outputModule(1).file = f;
-            it.timeSpanStart = s;
-            it.timeSpanDuration = d;
+            quiet(function () { it.outputModule(1).file = f; });
+            quiet(function () { it.timeSpanStart = s; });
+            quiet(function () { it.timeSpanDuration = d; });
             rq.render();
         } finally {
             try { it.remove(); } catch (e) {}
@@ -313,7 +317,8 @@ def _bridge(cli, command, params):
     r = subprocess.run([cli, "run", command, json.dumps(params), "--bridge", str(PORT), "--json"],
                        capture_output=True, timeout=90, creationflags=dc_core.NO_WINDOW)
     out = (r.stdout or b"").decode("utf-8", "replace") + (r.stderr or b"").decode("utf-8", "replace")
-    return r.returncode == 0 and '"error"' not in out, out.strip()[-300:]
+    # у відповіді буває "error":null — це успіх; помилка — "error":"…" або "error":{…}
+    return r.returncode == 0 and not re.search(r'"error"\s*:\s*(?!null)', out), out.strip()[-300:]
 
 
 def _show_panel(cli):
