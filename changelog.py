@@ -12,6 +12,16 @@ replaced — версія, яка замінила це оновлення кр�
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.5.27", "date": "2026-12-04 15:21", "items": [
+        {"icon": "film", "tab": None,
+         "uk": ("Скільки ще чекати на експорт", "Панель «Експорт у Discord» тепер щосекунди показує, скільки відсотків уже відрендерено і скільки часу лишилось, а в кінці пише «Готово». Поки йде рендер, кнопка неактивна, щоб випадково не запустити другий."),
+         "ru": ("Сколько ещё ждать экспорта", "Панель «Экспорт в Discord» теперь каждую секунду показывает, сколько процентов уже отрендерено и сколько времени осталось, а в конце пишет «Готово». Пока идёт рендер, кнопка неактивна, чтобы случайно не запустить второй."),
+         "en": ("How long the export has left", "The Export to Discord panel now shows every second how many percent are rendered and how much time is left, and says Done at the end. While it renders the button is disabled, so a second render isn't started by accident.")},
+        {"icon": "check", "tab": None,
+         "uk": ("Готовий експорт знову вставляється в Discord", "Програма не знаходила вікно Discord і лише клала відео в буфер обміну. Тепер знаходить і вставляє, як і задумано."),
+         "ru": ("Готовый экспорт снова вставляется в Discord", "Программа не находила окно Discord и только клала видео в буфер обмена. Теперь находит и вставляет, как и задумано."),
+         "en": ("Finished exports are pasted into Discord again", "The app couldn't find the Discord window and only put the video on the clipboard. Now it finds it and pastes, as intended.")},
+    ]},
     {"v": "3.5.26", "date": "2026-12-04 15:13", "items": [
         {"icon": "check", "tab": None,
          "uk": ("Обірваний експорт не йде в Discord", "Якщо EffectCraft закрити посеред «Експорт у Discord», недороблений файл більше не вважається готовим і не кладеться в буфер обміну."),

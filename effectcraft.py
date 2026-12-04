@@ -9,6 +9,7 @@ effectcraft.py — EffectCraft (ArtCraft) як редактор замість �
 """
 import base64
 import ctypes
+import ctypes.wintypes
 import json
 import os
 import re
@@ -225,7 +226,7 @@ def panels_dir():
 
 def panel_source(lang):
     import i18n
-    T = {k: i18n.tr(lang, "ecp_" + k) for k in ("btn", "hint", "rendering", "done", "no_comp", "fail", "bg")}
+    T = {k: i18n.tr(lang, "ecp_" + k) for k in ("btn", "hint", "rendering", "done", "no_comp", "fail", "bg", "prog", "left")}
     out = export_dir().replace("\\", "/")
     return """// %s - created by Discord Auto-Compress (rewritten on every start; edits here are lost).
 // The button renders the active composition into the export folder; Discord Auto-Compress
@@ -299,12 +300,46 @@ def panel_source(lang):
     w.spacing = 8;
     var b = w.add("button", undefined, T.btn);
     var st = w.add("statictext", undefined, T.hint, { multiline: true });
+    // Background render: once a second the panel reads the queue's progress and shows the percent and
+    // the time left; it stops by itself when the render ends. EffectCraft runs scheduled tasks as code
+    // strings in the script's global scope, hence the global name.
+    var task = null;
+    function clock(sec) {
+        sec = Math.max(0, Math.round(sec));
+        var h = Math.floor(sec / 3600), m = Math.floor(sec / 60) %% 60, s = sec %% 60;
+        return (h ? h + ":" + pad(m) : m) + ":" + pad(s);
+    }
+    function progressText(p) {
+        var pct = p.total ? Math.min(99, Math.floor(100 * p.done / p.total)) : 0;
+        var left = (typeof p.remaining == "number") ? p.remaining
+            : (p.done > 0 && p.total ? p.item_elapsed / p.done * (p.total - p.done) : null);
+        return T.prog.replace("{pct}", pct) + (left === null ? "" : T.left.replace("{t}", clock(left)));
+    }
+    function stopTicking() {
+        if (task !== null) { try { app.cancelTask(task); } catch (e) {} task = null; }
+        b.enabled = true;
+    }
+    function tick() {
+        var r = null;
+        try { r = __call("renderQueue.list", {}); } catch (e) {}
+        if (!r || !r.rendering || !r.progress) {
+            if (task !== null) st.text = T.done;
+            return stopTicking();
+        }
+        st.text = progressText(r.progress);
+    }
+    $.global.__dacExportTick = tick;
+    w.progressText = progressText;
     b.onClick = function () {
         b.enabled = false;
         st.text = T.rendering;
         try {
             var r = exportActive();
             st.text = r.err ? r.err : (r.bg ? T.bg : T.done);
+            if (r.bg && typeof app.scheduleTask == "function") {
+                task = app.scheduleTask("__dacExportTick()", 1000, true);
+                return;                                   // the button comes back when the render ends
+            }
         } catch (e) {
             st.text = T.fail + " " + e;
         }
@@ -482,9 +517,6 @@ def _windows_of(exes):
     found = []
     proto = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
 
-    class R(ctypes.Structure):
-        _fields_ = [("l", ctypes.c_long), ("t", ctypes.c_long), ("r", ctypes.c_long), ("b", ctypes.c_long)]
-
     def cb(h, _l):
         hv = ctypes.c_void_p(h)
         if not u.IsWindowVisible(hv) or u.GetWindow(hv, 4) or not u.GetWindowTextLengthW(hv):   # GW_OWNER
@@ -497,9 +529,11 @@ def _windows_of(exes):
             n = ctypes.c_ulong(520)
             if k.QueryFullProcessImageNameW(ctypes.c_void_p(hp), 0, buf, ctypes.byref(n)) \
                     and os.path.basename(buf.value).lower() in exes:
-                r = R()
+                # саме wintypes.RECT: discord_overlay оголошує GetWindowRect з LP_RECT, і власна
+                # структура тоді відкидається (вікно Discord мовчки не знаходилось)
+                r = ctypes.wintypes.RECT()
                 u.GetWindowRect(hv, ctypes.byref(r))
-                found.append((h, (r.r - r.l) * (r.b - r.t)))
+                found.append((h, (r.right - r.left) * (r.bottom - r.top)))
             k.CloseHandle(ctypes.c_void_p(hp))
         return True
     try:
