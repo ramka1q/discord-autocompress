@@ -614,6 +614,7 @@ STR = {
     "ec_install_btn": {"uk": 'Встановити EffectCraft', "ru": 'Установить EffectCraft', "en": 'Install EffectCraft'},
     "ecp_btn": {"uk": "Експорт у Discord", "ru": "Экспорт в Discord", "en": "Export to Discord"},
     "ecp_hint": {"uk": "Рендерить активну композицію (робочу область), стискає під ліміт Discord і вставляє в чат.", "ru": "Рендерит активную композицию (рабочую область), сжимает под лимит Discord и вставляет в чат.", "en": "Renders the active composition (work area), compresses it to the Discord limit and pastes it into the chat."},
+    "ecp_bg": {"uk": "Рендер іде у фоні, EffectCraft можна далі користуватись. Готове відео саме піде в Discord.", "ru": "Рендер идёт в фоне, EffectCraft можно дальше пользоваться. Готовое видео само уйдёт в Discord.", "en": "Rendering in the background, you can keep using EffectCraft. The finished video goes to Discord by itself."},
     "ecp_rendering": {"uk": "Рендер…", "ru": "Рендер…", "en": "Rendering…"},
     "ecp_done": {"uk": "Готово — дивись у Discord.", "ru": "Готово — смотри в Discord.", "en": "Done, check Discord."},
     "ecp_no_comp": {"uk": "Спершу відкрий композицію (клікни по таймлайну).", "ru": "Сначала открой композицию (кликни по таймлайну).", "en": "Open a composition first (click its timeline)."},

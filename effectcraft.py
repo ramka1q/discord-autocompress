@@ -225,7 +225,7 @@ def panels_dir():
 
 def panel_source(lang):
     import i18n
-    T = {k: i18n.tr(lang, "ecp_" + k) for k in ("btn", "hint", "rendering", "done", "no_comp", "fail")}
+    T = {k: i18n.tr(lang, "ecp_" + k) for k in ("btn", "hint", "rendering", "done", "no_comp", "fail", "bg")}
     out = export_dir().replace("\\", "/")
     return """// %s - created by Discord Auto-Compress (rewritten on every start; edits here are lost).
 // The button renders the active composition into the export folder; Discord Auto-Compress
@@ -247,21 +247,49 @@ def panel_source(lang):
     function quiet(fn) {
         try { fn(); } catch (e) { if (!/nothing to change/i.test(String(e))) throw e; }
     }
+    // In the EffectCraft window renderQueue.render() from a script blocks the whole window until the
+    // render ends ("Not Responding"); there the render is started in the background instead and the
+    // finished file reaches Discord through the export folder anyway. me.dacWait: tests (headless).
+    function background() { return (me instanceof Panel) && typeof __call == "function" && !me.dacWait; }
+    function norm(p) { return String(p).replace(/\\\\/g, "/").toLowerCase(); }
+    function tidy(rq) {
+        // our items from earlier exports that are finished (done / stopped / failed) leave the queue
+        for (var i = rq.numItems; i >= 1; i--) {
+            try {
+                var x = rq.item(i), f = x.outputModule(1).file;
+                if (x.status >= 3017 && norm(f.fsName || f).indexOf(norm(OUT)) == 0) x.remove();
+            } catch (e) {}
+        }
+    }
     function exportActive() {
         var c = app.project.activeItem;
         if (!c || !(c instanceof CompItem)) return { err: T.no_comp };
         var s = c.workAreaStart, d = c.workAreaDuration;
         if (!(d > 0)) { s = 0; d = c.duration; }
         var f = new File(OUT + "/" + clean(c.name) + "_" + stamp() + ".mp4");
-        var rq = app.project.renderQueue, it = rq.items.add(c);
+        var rq = app.project.renderQueue;
+        tidy(rq);
+        var it = rq.items.add(c);
         try {
             quiet(function () { it.outputModule(1).file = f; });
             quiet(function () { it.timeSpanStart = s; });
             quiet(function () { it.timeSpanDuration = d; });
+            if (background()) {
+                var started = false;
+                try {
+                    __call("renderQueue.render", { wait: false });
+                    started = true;
+                } catch (e) {
+                    if (!/invalid parameters/i.test(String(e))) throw e;    // then: the old way below
+                }
+                if (started) return { file: f, bg: true };
+            }
             rq.render();
-        } finally {
-            try { it.remove(); } catch (e) {}
+        } catch (e) {
+            try { it.remove(); } catch (e2) {}
+            throw e;
         }
+        try { it.remove(); } catch (e) {}
         return { file: f };
     }
     var w = (me instanceof Panel) ? me : new Window("palette", "Discord", undefined, { resizeable: true });
@@ -276,7 +304,7 @@ def panel_source(lang):
         st.text = T.rendering;
         try {
             var r = exportActive();
-            st.text = r.err ? r.err : T.done;
+            st.text = r.err ? r.err : (r.bg ? T.bg : T.done);
         } catch (e) {
             st.text = T.fail + " " + e;
         }

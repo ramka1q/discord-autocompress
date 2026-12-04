@@ -12,6 +12,12 @@ replaced — версія, яка замінила це оновлення кр�
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.5.25", "date": "2026-12-04 15:08", "items": [
+        {"icon": "film", "tab": None,
+         "uk": ("EffectCraft не зависає під час «Експорт у Discord»", "Раніше після кнопки вікно EffectCraft писало «Не відповідає», поки рендер не закінчиться: панель рендерила в самому вікні. Тепер рендер іде у фоні, як від звичайної кнопки Render, і EffectCraft можна далі користуватись. Готове відео, як і раніше, саме стискається й вставляється в Discord. Старі готові рядки експорту прибираються з Render Queue."),
+         "ru": ("EffectCraft не зависает во время «Экспорт в Discord»", "Раньше после кнопки окно EffectCraft писало «Не отвечает», пока рендер не закончится: панель рендерила в самом окне. Теперь рендер идёт в фоне, как от обычной кнопки Render, и EffectCraft можно дальше пользоваться. Готовое видео, как и раньше, само сжимается и вставляется в Discord. Старые готовые строки экспорта убираются из Render Queue."),
+         "en": ("EffectCraft no longer hangs during Export to Discord", "Before, EffectCraft said Not Responding after the button until the render ended, because the panel rendered inside the window. Now the render runs in the background like the regular Render button, and you can keep using EffectCraft. The finished video still gets compressed and pasted into Discord by itself. Finished export rows are cleared from the Render Queue.")},
+    ]},
     {"v": "3.5.24", "date": "2026-12-04 14:54", "items": [
         {"icon": "check", "tab": None,
          "uk": ("«Експорт у Discord» більше не падає з помилкою", "У вікні EffectCraft кнопка писала «invalid parameters for renderQueue…» і нічого не рендерила. EffectCraft сварився, коли панель задавала ту саму довжину рендера, що вже стояла. Тепер це не помилка, і рендер іде далі."),
