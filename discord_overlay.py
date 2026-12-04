@@ -1713,6 +1713,8 @@ class Watcher:
             self.root.after(1400, self.show_whats_new)
         # друзям без EffectCraft — один раз запропонувати його встановити (після «Що нового»)
         self.root.after(30000 if show_news else 8000, self._offer_effectcraft)
+        # кнопка «Експорт у Discord» у EffectCraft: стежимо за папкою, куди вона рендерить
+        self.root.after(3000, self._start_ec_export)
         self.root.after(3000, self._heal_watch)
 
     def _self_heal(self):
@@ -1801,6 +1803,51 @@ class Watcher:
     def _tk_error(exc, val, tb):
         import traceback
         dc_core.dlog("TK CALLBACK ERROR: " + "".join(traceback.format_exception(exc, val, tb)))
+
+    def _start_ec_export(self):
+        try:
+            import effectcraft
+
+            def ready(p):            # з фонового потоку -> у чергу, обробка в потоці Tk
+                self.q.put((None, p, os.path.getsize(p), "video", "ecexport"))
+            self._ec_watch = effectcraft.ExportWatch(ready)
+        except Exception as e:
+            dc_core.dlog("EFFECTCRAFT export watch start fail " + repr(e))
+        self._ec_panel()
+
+    def _ec_panel(self):
+        """Панель «Експорт у Discord» у EffectCraft (лише якщо він є на ПК)."""
+        try:
+            import effectcraft
+            if effectcraft.find(self.cfg):
+                effectcraft.install_panel(LANG)
+        except Exception as e:
+            dc_core.dlog("EFFECTCRAFT panel fail " + repr(e))
+
+    def _ec_export(self, path, size):
+        """Готовий експорт з EffectCraft: влазить у ліміт — одразу вставляємо в Discord,
+        завеликий — відкриваємо стиснення, яке саме стартує і після нього вставить файл."""
+        import effectcraft
+        hwnd = effectcraft.discord_window()
+        limit = float(self.cfg["target_mb"]) * 1024 * 1024
+        dc_core.dlog(f"EFFECTCRAFT export -> discord hwnd={hwnd} {size / 1048576:.1f}MB "
+                     f"limit={self.cfg['target_mb']}MB")
+        if not hwnd or (size <= limit and not self.cfg.get("auto_paste", True)):
+            # Discord не відкритий — файл у буфері; Ctrl+V у Discord і далі все як завжди
+            set_clipboard_files([path])
+            self.mark_self_clipboard()
+            self.notify(i18n.tr(LANG, "ecx_title"), i18n.tr(LANG, "ecx_clip"))
+            return
+        effectcraft.bring_front(hwnd)
+        if size <= limit:
+            set_clipboard_files([path])
+            self.mark_self_clipboard()
+            self.root.after(250, send_ctrl_v)
+            return
+        self._handle_hit(hwnd, path, size, "video", "big")
+        ov = self._ov
+        if ov is not None and os.path.normcase(ov.file_path) == os.path.normcase(path):
+            ov._later("ec_auto", 60, ov._start)              # одразу стискаємо, без зайвої кнопки
 
     def _offer_effectcraft(self):
         try:
@@ -2066,6 +2113,7 @@ class Watcher:
         LANG = cfg.get("lang", "en")
         dc_core.LANG = LANG
         dc_core.configure(cfg)
+        self.root.after(500, self._ec_panel)                  # мова панелі в EffectCraft
         was_mono = themes.palette(THEME).get("mono")
         apply_theme(cfg.get("theme", "mono"))
         try:
@@ -2260,6 +2308,9 @@ class Watcher:
             return
         if mode == "gallery":
             self.open_gallery(hwnd)
+            return
+        if mode == "ecexport":
+            self._ec_export(path, size)
             return
         if mode == "small":
             if not self.overlay_open:

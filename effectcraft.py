@@ -170,6 +170,8 @@ def open_video(cfg, path=None, on_done=None):
     if not exe:
         return False
 
+    install_panel((cfg or {}).get("lang", "en"))
+
     def work():
         ok, msg = True, ""
         try:
@@ -180,15 +182,14 @@ def open_video(cfg, path=None, on_done=None):
                 while not _port_open() and time.monotonic() - t0 < 60:
                     time.sleep(0.3)
                 dc_core.dlog(f"EFFECTCRAFT started, control port after {time.monotonic() - t0:.1f}s")
+            cli = os.path.join(os.path.dirname(exe), CLI)
             if path:
-                cli = os.path.join(os.path.dirname(exe), CLI)
-                args = json.dumps({"paths": [os.path.abspath(path)], "newComp": True})
-                r = subprocess.run([cli, "run", "file.import", args, "--bridge", str(PORT), "--json"],
-                                   capture_output=True, timeout=90, creationflags=dc_core.NO_WINDOW)
-                out = (r.stdout or b"").decode("utf-8", "replace") + (r.stderr or b"").decode("utf-8", "replace")
-                ok = r.returncode == 0 and '"error"' not in out
-                msg = out.strip()[-300:]
-                dc_core.dlog(f"EFFECTCRAFT import rc={r.returncode} {msg}")
+                ok, msg = _bridge(cli, "file.import", {"paths": [os.path.abspath(path)], "newComp": True})
+                dc_core.dlog(f"EFFECTCRAFT import ok={ok} {msg}")
+            try:
+                _show_panel(cli)
+            except Exception as e:
+                dc_core.dlog("EFFECTCRAFT panel open fail " + repr(e))
             _front()
         except Exception as e:
             ok, msg = False, repr(e)
@@ -200,6 +201,297 @@ def open_video(cfg, path=None, on_done=None):
                 pass
     threading.Thread(target=work, daemon=True).start()
     return True
+
+
+# ------------------------------------------------ «Експорт у Discord» -- #
+# Панель (ScriptUI) у самому EffectCraft: кнопка рендерить активну композицію у нашу папку
+# експорту, а програма, побачивши готовий файл, стискає його (якщо завеликий) і вставляє в
+# Discord. Скрипти EffectCraft не можуть запускати програми чи писати куди завгодно, тож
+# зв'язок — через папку: Windows сама повідомляє про зміни в ній (ReadDirectoryChangesW),
+# файл готовий, коли EffectCraft його відпустив (вдається відкрити без спільного доступу).
+PANEL = "Discord Auto-Compress.jsx"
+
+
+def export_dir():
+    return os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "DiscordAutoCompress",
+                        "effectcraft_export")
+
+
+def panels_dir():
+    """Папка ScriptUI-панелей EffectCraft (у його папці налаштувань, поруч із prefs.json)."""
+    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "EffectCraft", "Scripts",
+                        "ScriptUI Panels")
+
+
+def panel_source(lang):
+    import i18n
+    T = {k: i18n.tr(lang, "ecp_" + k) for k in ("btn", "hint", "rendering", "done", "no_comp", "fail")}
+    out = export_dir().replace("\\", "/")
+    return """// %s - created by Discord Auto-Compress (rewritten on every start; edits here are lost).
+// The button renders the active composition into the export folder; Discord Auto-Compress
+// notices the finished file, compresses it if it is over the Discord limit and pastes it into Discord.
+(function (me) {
+    var OUT = %s;
+    var T = %s;
+    function pad(n) { return (n < 10 ? "0" : "") + n; }
+    function stamp() {
+        var d = new Date();
+        return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + "_" +
+            pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+    }
+    function clean(s) {
+        s = String(s).replace(/[\\\\\\/:*?"<>|\\u0000-\\u001f]/g, "_").replace(/^[\\s.]+|[\\s.]+$/g, "");
+        return (s || "clip").substr(0, 48);
+    }
+    function exportActive() {
+        var c = app.project.activeItem;
+        if (!c || !(c instanceof CompItem)) return { err: T.no_comp };
+        var s = c.workAreaStart, d = c.workAreaDuration;
+        if (!(d > 0)) { s = 0; d = c.duration; }
+        var f = new File(OUT + "/" + clean(c.name) + "_" + stamp() + ".mp4");
+        var rq = app.project.renderQueue, it = rq.items.add(c);
+        try {
+            it.outputModule(1).file = f;
+            it.timeSpanStart = s;
+            it.timeSpanDuration = d;
+            rq.render();
+        } finally {
+            try { it.remove(); } catch (e) {}
+        }
+        return { file: f };
+    }
+    var w = (me instanceof Panel) ? me : new Window("palette", "Discord", undefined, { resizeable: true });
+    w.orientation = "column";
+    w.alignChildren = ["fill", "top"];
+    w.margins = 10;
+    w.spacing = 8;
+    var b = w.add("button", undefined, T.btn);
+    var st = w.add("statictext", undefined, T.hint, { multiline: true });
+    b.onClick = function () {
+        b.enabled = false;
+        st.text = T.rendering;
+        try {
+            var r = exportActive();
+            st.text = r.err ? r.err : T.done;
+        } catch (e) {
+            st.text = T.fail + " " + e;
+        }
+        b.enabled = true;
+    };
+    w.exportActive = exportActive;
+    if (w instanceof Window) { w.center(); w.show(); } else { w.layout.layout(true); }
+    return w;
+})(this);
+""" % (PANEL, json.dumps(out, ensure_ascii=False), json.dumps(T, ensure_ascii=False))
+
+
+def install_panel(lang):
+    """Покласти (оновити) нашу панель у папку ScriptUI-панелей EffectCraft. Пише лише коли
+    вміст змінився. Повертає шлях або None."""
+    try:
+        os.makedirs(export_dir(), exist_ok=True)
+        d = panels_dir()
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, PANEL)
+        src = panel_source(lang).encode("utf-8")
+        try:
+            with open(p, "rb") as f:
+                if f.read() == src:
+                    return p
+        except OSError:
+            pass
+        with open(p, "wb") as f:
+            f.write(src)
+        dc_core.dlog("EFFECTCRAFT panel written -> " + p)
+        return p
+    except Exception as e:
+        dc_core.dlog("EFFECTCRAFT panel write fail " + repr(e))
+        return None
+
+
+def _bridge(cli, command, params):
+    r = subprocess.run([cli, "run", command, json.dumps(params), "--bridge", str(PORT), "--json"],
+                       capture_output=True, timeout=90, creationflags=dc_core.NO_WINDOW)
+    out = (r.stdout or b"").decode("utf-8", "replace") + (r.stderr or b"").decode("utf-8", "replace")
+    return r.returncode == 0 and '"error"' not in out, out.strip()[-300:]
+
+
+def _show_panel(cli):
+    """Відкрити нашу панель у EffectCraft — один раз (далі EffectCraft сам відкриває панелі,
+    що були відкриті при виході; з меню Window її теж видно)."""
+    mark = os.path.join(os.path.dirname(export_dir()), "ec_panel_shown")
+    if os.path.exists(mark):
+        return
+    ok, out = _bridge(cli, "window.scriptPanel", {"name": PANEL})
+    if not ok and "no" in out.lower():
+        # раптом папка панелей у цієї версії інша — нехай EffectCraft сам скопіює панель куди треба
+        p = os.path.join(panels_dir(), PANEL)
+        ok2, out2 = _bridge(cli, "file.installScriptUIPanel", {"path": p})
+        dc_core.dlog(f"EFFECTCRAFT panel install via bridge ok={ok2} {out2}")
+        ok, out = _bridge(cli, "window.scriptPanel", {"name": PANEL})
+    dc_core.dlog(f"EFFECTCRAFT panel open ok={ok} {out}")
+    if ok:
+        try:
+            open(mark, "w").close()
+        except OSError:
+            pass
+
+
+def _exclusive(path):
+    """Чи файл уже ніхто не тримає відкритим (EffectCraft дописав і закрив)."""
+    k = ctypes.windll.kernel32
+    k.CreateFileW.restype = ctypes.c_void_p
+    k.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_void_p,
+                              ctypes.c_ulong, ctypes.c_ulong, ctypes.c_void_p]
+    h = k.CreateFileW(path, 0x80000000, 0, None, 3, 0, None)       # GENERIC_READ, без спільного доступу
+    if h in (None, ctypes.c_void_p(-1).value):
+        return False
+    k.CloseHandle(ctypes.c_void_p(h))
+    return True
+
+
+class ExportWatch:
+    """Стежить за папкою експорту; on_file(path) — з ФОНОВОГО потоку, один раз на готовий файл."""
+
+    def __init__(self, on_file, folder=None):
+        self.on_file, self.folder = on_file, folder or export_dir()
+        self._seen = set()
+        self._h = None
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        k = ctypes.windll.kernel32
+        try:
+            os.makedirs(self.folder, exist_ok=True)
+            self._cleanup()
+            k.CreateFileW.restype = ctypes.c_void_p
+            k.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_void_p,
+                                      ctypes.c_ulong, ctypes.c_ulong, ctypes.c_void_p]
+            k.ReadDirectoryChangesW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_bool,
+                                                ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong), ctypes.c_void_p,
+                                                ctypes.c_void_p]
+            # FILE_LIST_DIRECTORY, спільний доступ — усім, BACKUP_SEMANTICS (так відкривається папка)
+            self._h = k.CreateFileW(self.folder, 0x0001, 0x7, None, 3, 0x02000000, None)
+            if self._h in (None, ctypes.c_void_p(-1).value):
+                dc_core.dlog("EFFECTCRAFT export watch: cannot open folder")
+                return
+            buf = ctypes.create_string_buffer(32768)
+            n = ctypes.c_ulong()
+            while True:
+                # FILE_NAME | SIZE | LAST_WRITE; виклик чекає, доки в папці щось зміниться
+                if not k.ReadDirectoryChangesW(self._h, buf, len(buf), False, 0x1 | 0x8 | 0x10,
+                                               ctypes.byref(n), None, None):
+                    dc_core.dlog("EFFECTCRAFT export watch stopped")
+                    return
+                names = set()
+                off = 0
+                while n.value:
+                    nxt, act, ln = struct.unpack_from("<III", buf.raw, off)
+                    if act != 2:                                   # не FILE_ACTION_REMOVED
+                        names.add(buf.raw[off + 12: off + 12 + ln].decode("utf-16-le"))
+                    if not nxt:
+                        break
+                    off += nxt
+                for name in names:
+                    self._check(os.path.join(self.folder, name))
+        except Exception as e:
+            dc_core.dlog("EFFECTCRAFT export watch fail " + repr(e))
+
+    def _check(self, p):
+        if not p.lower().endswith((".mp4", ".mov", ".webm")):
+            return
+        try:
+            st = os.stat(p)
+        except OSError:
+            return
+        key = (os.path.normcase(p), st.st_size, st.st_mtime_ns)
+        if st.st_size <= 0 or key in self._seen or not _exclusive(p):
+            return
+        self._seen.add(key)
+        if any(k[0] == key[0] for k in self._seen if k != key):
+            return                                                  # цей файл уже віддали
+        try:
+            dc_core.ffprobe_info(p)                                 # цілий відеофайл?
+        except Exception:
+            self._seen.discard(key)                                 # ще не дописаний — чекаємо далі
+            return
+        dc_core.dlog(f"EFFECTCRAFT export ready {os.path.basename(p)} {st.st_size / 1048576:.1f}MB")
+        try:
+            self.on_file(p)
+        except Exception as e:
+            dc_core.dlog("EFFECTCRAFT export handler fail " + repr(e))
+
+    def _cleanup(self, days=7):
+        """Старі експорти (старші за тиждень) прибираємо — вони вже в Discord."""
+        lim = time.time() - days * 86400
+        for f in os.listdir(self.folder):
+            p = os.path.join(self.folder, f)
+            try:
+                if os.path.isfile(p) and os.path.getmtime(p) < lim:
+                    os.remove(p)
+            except OSError:
+                pass
+
+
+DISCORD_EXES = ("discord.exe", "discordptb.exe", "discordcanary.exe")
+
+
+def _windows_of(exes):
+    """Видимі головні вікна процесів з цими іменами: [(hwnd, площа)], найбільше першим."""
+    u = ctypes.windll.user32
+    k = ctypes.windll.kernel32
+    found = []
+    proto = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    class R(ctypes.Structure):
+        _fields_ = [("l", ctypes.c_long), ("t", ctypes.c_long), ("r", ctypes.c_long), ("b", ctypes.c_long)]
+
+    def cb(h, _l):
+        hv = ctypes.c_void_p(h)
+        if not u.IsWindowVisible(hv) or u.GetWindow(hv, 4) or not u.GetWindowTextLengthW(hv):   # GW_OWNER
+            return True
+        p = ctypes.c_ulong(0)
+        u.GetWindowThreadProcessId(hv, ctypes.byref(p))
+        hp = k.OpenProcess(0x1000, False, p.value)                      # QUERY_LIMITED_INFORMATION
+        if hp:
+            buf = ctypes.create_unicode_buffer(520)
+            n = ctypes.c_ulong(520)
+            if k.QueryFullProcessImageNameW(ctypes.c_void_p(hp), 0, buf, ctypes.byref(n)) \
+                    and os.path.basename(buf.value).lower() in exes:
+                r = R()
+                u.GetWindowRect(hv, ctypes.byref(r))
+                found.append((h, (r.r - r.l) * (r.b - r.t)))
+            k.CloseHandle(ctypes.c_void_p(hp))
+        return True
+    try:
+        u.EnumWindows(proto(cb), None)
+    except Exception:
+        pass
+    return sorted(found, key=lambda x: -x[1])
+
+
+def discord_window():
+    w = _windows_of(DISCORD_EXES)
+    return w[0][0] if w else None
+
+
+def bring_front(h):
+    """Вікно наперед, навіть коли активна інша програма (EffectCraft): на мить під'єднуємось до
+    потоку активного вікна, інакше Windows лише блимне кнопкою на панелі завдань."""
+    u = ctypes.windll.user32
+    hv = ctypes.c_void_p(h)
+    if u.IsIconic(hv):
+        u.ShowWindow(hv, 9)                                             # SW_RESTORE
+    fg = u.GetForegroundWindow()
+    t1 = u.GetWindowThreadProcessId(ctypes.c_void_p(fg), None)
+    t2 = ctypes.windll.kernel32.GetCurrentThreadId()
+    if t1 and t1 != t2:
+        u.AttachThreadInput(t2, t1, True)
+        ok = u.SetForegroundWindow(hv)
+        u.AttachThreadInput(t2, t1, False)
+    else:
+        ok = u.SetForegroundWindow(hv)
+    return bool(ok)
 
 
 # --------------------------------------------- автоматичне встановлення -- #

@@ -12,6 +12,12 @@ replaced — версія, яка замінила це оновлення кр�
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.5.23", "date": "2026-12-04 14:45", "items": [
+        {"icon": "film", "tab": None,
+         "uk": ("Кнопка «Експорт у Discord» в EffectCraft", "У EffectCraft з'явилась панель із кнопкою «Експорт у Discord». Вона рендерить активну композицію (робочу область), а програма сама підхоплює готовий файл: якщо він влазить у ліміт, одразу вставляє його в Discord, якщо ні, стискає й тоді вставляє. Надіслати лишається тобі (Enter). Панель відкривається сама, коли програма вперше відкриває EffectCraft, а потім її видно в меню Window. Якщо Discord закритий, файл чекає в буфері обміну: Ctrl+V у Discord, і завеликий стиснеться, як завжди."),
+         "ru": ("Кнопка «Экспорт в Discord» в EffectCraft", "В EffectCraft появилась панель с кнопкой «Экспорт в Discord». Она рендерит активную композицию (рабочую область), а программа сама подхватывает готовый файл: если он влезает в лимит, сразу вставляет его в Discord, если нет, сжимает и потом вставляет. Отправить остаётся тебе (Enter). Панель открывается сама, когда программа впервые открывает EffectCraft, а потом её видно в меню Window. Если Discord закрыт, файл ждёт в буфере обмена: Ctrl+V в Discord, и слишком большой сожмётся, как обычно."),
+         "en": ("Export to Discord button in EffectCraft", "EffectCraft now has a panel with an Export to Discord button. It renders the active composition (work area), and the app picks up the finished file: if it fits the limit it's pasted into Discord right away, if not it's compressed first and then pasted. Sending stays up to you (Enter). The panel opens by itself the first time the app opens EffectCraft, and after that it's in the Window menu. If Discord is closed, the file waits on the clipboard: press Ctrl+V in Discord and a too-big file gets compressed as usual.")},
+    ]},
     {"v": "3.5.22", "date": "2026-12-04 14:17", "items": [
         {"icon": "download", "tab": "general",
          "uk": ("EffectCraft встановлюється сам", "Якщо EffectCraft ще не встановлений, програма один раз запропонує його поставити. Натискаєш «Встановити», вибираєш папку, і програма сама скачує з офіційної сторінки на GitHub EffectCraft і лаунчер ArtCraft (через нього EffectCraft оновлюється), перевіряє файли, встановлює і вибирає EffectCraft як редактор. Windows один раз попросить дозволу. «Не зараз» нагадає через 3 дні, а встановити можна будь-коли кнопкою в меню (Загальне → Редактор відео)."),
