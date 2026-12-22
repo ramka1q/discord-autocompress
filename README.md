@@ -34,7 +34,7 @@ The app lives quietly in the system tray. When you press **Ctrl+V** in Discord a
 
 ## Build it yourself
 
-Requires Python 3 and ffmpeg (`winget install Gyan.FFmpeg`). Run the app directly with `python discord_overlay.py`, or build a single-file executable with PyInstaller: `pyinstaller --onefile --noconsole launcher.py`.
+Requires Python 3 and ffmpeg (`winget install Gyan.FFmpeg`). Run the app directly with `python discord_overlay.py`, or build a single-file executable with PyInstaller: `pyinstaller --onefile --noconsole --name DiscordAutoCompress --icon appicon.ico launcher.py`.
 
 ---
 

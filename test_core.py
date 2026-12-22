@@ -373,5 +373,54 @@ class RestartTests(unittest.TestCase):
         self.assertLess(time.time() - t, 1)
 
 
+class ExeUpdateTests(unittest.TestCase):
+    """Програма сама замінює старий exe; за будь-якого збою лишається старий."""
+
+    def setUp(self):
+        import hashlib
+        import pathlib
+        import exe_update as x
+        self.x, self.d = x, tempfile.mkdtemp(prefix="dac_exe_")
+        self.exe, src = os.path.join(self.d, "App.exe"), os.path.join(self.d, "src.bin")
+        self.saved = (x.URL, x.SIZE, x.SHA256, x._runs)
+        for p, data in ((self.exe, b"old"), (src, b"new")):
+            with open(p, "wb") as f:
+                f.write(data)
+        x.URL, x.SIZE = pathlib.Path(src).as_uri(), 3
+        x.SHA256, x._runs = hashlib.sha256(b"new").hexdigest(), lambda e: True
+
+    def tearDown(self):
+        self.x.URL, self.x.SIZE, self.x.SHA256, self.x._runs = self.saved
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def content(self):
+        with open(self.exe, "rb") as f:
+            return f.read()
+
+    def test_replaces_and_then_rests(self):
+        self.assertTrue(self.x.prepare(self.exe))
+        self.assertEqual(self.content(), b"old")         # до перезапуску нічого не міняємо
+        self.assertTrue(self.x.swap(self.exe))
+        self.assertEqual(self.content(), b"new")
+        self.assertFalse(self.x.prepare(self.exe))
+        self.assertFalse(self.x.swap(self.exe))
+        self.assertEqual(sorted(os.listdir(self.d)), ["App.exe", "src.bin"])
+
+    def test_damaged_download_keeps_old(self):
+        self.x.SHA256 = "0" * 64
+        self.assertFalse(self.x.prepare(self.exe))
+        self.assertFalse(self.x.swap(self.exe))
+        self.assertEqual(self.content(), b"old")
+        self.assertFalse(os.path.exists(os.path.join(self.d, "App.new.exe")))
+
+    def test_exe_that_does_not_start_is_not_used_nor_retried(self):
+        runs = []
+        self.x._runs = lambda e: runs.append(e)
+        self.assertFalse(self.x.prepare(self.exe))
+        self.assertFalse(self.x.prepare(self.exe))
+        self.assertFalse(self.x.swap(self.exe))
+        self.assertEqual((self.content(), len(runs)), (b"old", 1))
+
+
 if __name__ == "__main__":
     unittest.main()

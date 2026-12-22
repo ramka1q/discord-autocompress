@@ -48,6 +48,7 @@
     "discord_autowatch.py",
     "discord_compressor.py",
     "discord_toolbox.py",
+    "exe_update.py",
     "update.py",
     "scripts/Update now.bat",
     "autostart_enable.ps1",

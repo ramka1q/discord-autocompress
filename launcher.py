@@ -15,6 +15,7 @@ Python, тож користувачу НЕ треба нічого встано�
   • СТАРА установка (код у %LOCALAPPDATA%\\DiscordAutoCompress, без маркера) —
     працює як раніше, нічого не ламається.
 """
+import hashlib
 import json
 import os
 import socket
@@ -37,7 +38,7 @@ import threading
 import queue              # noqa: F401
 import tempfile           # noqa: F401
 import shutil
-import time               # noqa: F401
+import time
 import re                 # noqa: F401
 import math               # noqa: F401
 import datetime           # noqa: F401
@@ -122,21 +123,68 @@ def _fetch(rel: str, base: str = None) -> bytes:
         return r.read()
 
 
+def _tree(base):
+    """{шлях: git-хеш} коміту з base або None (не GitHub / немає мережі / ліміт API)."""
+    m = re.match(r"https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/([0-9a-f]{40})$", base)
+    if not m:
+        return None
+    try:
+        req = urllib.request.Request(
+            "https://api.github.com/repos/%s/%s/git/trees/%s?recursive=1" % m.groups(),
+            headers={"User-Agent": "DAC-Launcher/3.0"})
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            tree = json.loads(r.read().decode("utf-8"))
+        return {t["path"]: t["sha"] for t in tree.get("tree", []) if t.get("type") == "blob"}
+    except Exception:
+        return None
+
+
+def _same(dst, sha):
+    """Чи локальний файл уже такий, як у коміті (git-хеш вмісту)."""
+    try:
+        with open(dst, "rb") as f:
+            data = f.read()
+        return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() == sha
+    except OSError:
+        return False
+
+
 def sync_code(appdir: str, log=None):
-    """Тягне .py-файли програми з GitHub у appdir. Повертає к-ть оновлених (-1 = без мережі)."""
+    """Тягне .py-файли програми з GitHub у appdir. Повертає к-ть оновлених (-1 = без мережі).
+
+    Якщо програма вже встановлена, старт не чекає мережу: качаються ЛИШЕ змінені файли, усе з
+    одного коміту й усе-або-нічого, а коли GitHub мовчить — одразу стартує те, що є на диску
+    (докачає сама програма, у фоні). Раніше кожен запуск качав усі ~33 файли по черзі."""
+    global TIMEOUT
+    have = os.path.exists(os.path.join(appdir, "discord_overlay.py"))
+    TIMEOUT = 4 if have else 20
+    t_end = time.monotonic() + 20
     base = _pinned_base()
+    tree = _tree(base)
+    if have and tree is None and base.startswith("https://raw.githubusercontent.com/"):
+        return -1
     try:
         manifest = json.loads(_fetch("manifest.json", base).decode("utf-8"))
     except Exception:
         return -1
     files = [f for f in manifest.get("files", []) if f.endswith(".py")]
-    n = 0
+    fresh = []
     for i, rel in enumerate(files):
-        try:
-            data = _fetch(rel, base)
-        except Exception:
-            continue
         dst = os.path.join(appdir, rel)
+        if tree and rel in tree and _same(dst, tree[rel]):
+            continue
+        if have and time.monotonic() > t_end:
+            return -1
+        try:
+            fresh.append((dst, _fetch(rel, base)))
+        except Exception:
+            if have:
+                return -1            # не мішаємо файли різних версій
+            continue
+        if log:
+            log(f"  ✓ {rel}  ({i + 1}/{len(files)})")
+    n = 0
+    for dst, data in fresh:
         try:
             os.makedirs(os.path.dirname(dst) or appdir, exist_ok=True)
             if os.path.exists(dst):
@@ -147,8 +195,6 @@ def sync_code(appdir: str, log=None):
                 f.write(data)
             os.replace(dst + ".new", dst)
             n += 1
-            if log:
-                log(f"  ✓ {rel}  ({i + 1}/{len(files)})")
         except OSError:
             pass
     return n
@@ -694,6 +740,8 @@ def main():
 
 
 if __name__ == "__main__":
+    if "--ping" in sys.argv:      # пробний запуск перед заміною старого exe (exe_update.py)
+        sys.exit(0)
     # приховані тест-режими (без GUI) — для перевірки установки/видалення
     try:      # консоль Windows (cp1251) падає на ✓ у принтах — робимо вивід стійким
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")

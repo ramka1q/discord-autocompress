@@ -1769,6 +1769,14 @@ class Watcher:
             except Exception as e:
                 dc_core.dlog("web snapshot fail " + repr(e))
             self.q.put((None, "", 0, "healdone", "healdone"))
+        if getattr(self, "_heal_restart", None) is None:
+            try:                      # код уже свіжий — чи не застарів сам exe
+                import exe_update
+                if exe_update.prepare():
+                    self._heal_restart = time.monotonic()
+                    self.q.put((None, "", 0, "healdone", "healdone"))
+            except Exception as e:
+                dc_core.dlog("exe update failed: " + repr(e))
 
     @staticmethod
     def _web_snapshot():
@@ -2090,6 +2098,11 @@ class Watcher:
             env["DAC_REPO_RAW"] = SKIP_SYNC
             # shell=True з РЯДКОМ (не списком!) — інакше вкладені лапки ламаються
             # й Windows бачить '\' як команду («Windows cannot find '\'»).
+            try:
+                import exe_update
+                exe_update.swap()             # новий exe, якщо він скачаний і перевірений
+            except Exception as e:
+                dc_core.dlog("exe swap failed: " + repr(e))
             subprocess.Popen(full, shell=True, creationflags=0x08000000, env=env)
             dc_core.dlog("restart launching: " + full)
         except Exception as e:

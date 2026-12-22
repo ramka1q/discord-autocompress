@@ -12,6 +12,16 @@ replaced — версія, яка замінила це оновлення кр�
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.7.0", "date": "2026-12-22 10:48", "items": [
+        {"icon": "bolt", "tab": None,
+         "uk": ("Програма запускається швидше", "Раніше при кожному запуску заново качалися всі файли програми. Тепер качаються лише змінені, а якщо інтернету немає або GitHub не відповідає, програма за кілька секунд стартує з того, що вже є."),
+         "ru": ("Программа запускается быстрее", "Раньше при каждом запуске заново качались все файлы программы. Теперь качаются только изменённые, а если интернета нет или GitHub не отвечает, программа за несколько секунд стартует с того, что уже есть."),
+         "en": ("The app starts faster", "Every start used to download all the app files again. Now only changed files are downloaded, and with no internet or no answer from GitHub the app starts within seconds from what it already has.")},
+        {"icon": "check", "tab": None,
+         "uk": ("Новий exe встановлюється сам", "Завантажувати програму заново не треба: вона сама скачає новий DiscordAutoCompress.exe, перевірить його, замінить старий і один раз перезапуститься, коли ти нічого не монтуєш і не стискаєш."),
+         "ru": ("Новый exe устанавливается сам", "Скачивать программу заново не нужно: она сама скачает новый DiscordAutoCompress.exe, проверит его, заменит старый и один раз перезапустится, когда ты ничего не монтируешь и не сжимаешь."),
+         "en": ("The new exe installs itself", "No need to download the app again: it gets the new DiscordAutoCompress.exe itself, checks it, replaces the old one and restarts once, when you aren't editing or compressing anything.")},
+    ]},
     {"v": "3.6.2", "date": "2026-12-22 10:27", "items": [
         {"icon": "check", "tab": None,
          "uk": ("Оновлення більше не закриває редактор", "Якщо натиснути «Оновити», а потім відкрити редактор, програма могла перезапуститися просто посеред роботи, і це виглядало як виліт. Тепер вона чекає, поки закриєш редактор чи вікно стиснення."),
