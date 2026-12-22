@@ -422,5 +422,32 @@ class ExeUpdateTests(unittest.TestCase):
         self.assertEqual((self.content(), len(runs)), (b"old", 1))
 
 
+class SpeedTestTests(unittest.TestCase):
+    """Тест швидкодії міряє той енкодер, яким програма справді стискає."""
+
+    def setUp(self):
+        self.saved = (dc_core.active_hw, dc_core.compress)
+
+    def tearDown(self):
+        dc_core.active_hw, dc_core.compress = self.saved
+
+    def run_with(self, hw, works=("x264", "h264_amf")):
+        import optimize_test
+        used = []
+        dc_core.active_hw = lambda: hw
+        dc_core.compress = lambda *a, force_enc=None, **k: used.append(force_enc) or (force_enc in works, "", 1)
+        text = " ".join(t for _i, t in optimize_test.run(lang="en")["lines"])
+        return used, text
+
+    @unittest.skipUnless(HAVE_FF, "ffmpeg")
+    def test_uses_the_real_encoder(self):
+        self.assertEqual(self.run_with("h264_amf")[0], ["h264_amf"])
+        self.assertIn("(graphics card)", self.run_with("h264_amf")[1])
+        self.assertIn("(processor)", self.run_with("")[1])
+        used, text = self.run_with("h264_amf", works=("x264",))      # відеокарта не змогла -> процесор
+        self.assertEqual(used, ["h264_amf", "x264"])
+        self.assertIn("(processor)", text)
+
+
 if __name__ == "__main__":
     unittest.main()
