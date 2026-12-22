@@ -6793,6 +6793,7 @@ class VideoEditor(tk.Toplevel):
         self.export_btn.config(state="disabled")
         self.gif_btn.config(state="disabled")
         out_path = dc_core.gif_out_name(self.file_path)
+        target = float(self.cfg["target_mb"])
         self._start_export_jokes()
         prog = lambda p: self._ui(lambda: self._set_progress(p, E("ed_gif_prog", p=int(p))))
 
@@ -6801,8 +6802,9 @@ class VideoEditor(tk.Toplevel):
 
             def worker():
                 try:
-                    ok, msg, mb = dc_core.export_gif(self.file_path, out_path, segs,
-                                                     progress_cb=prog)
+                    ok, msg, mb = dc_core.export_gif(self.file_path, out_path, segs, target,
+                                                     progress_cb=prog,
+                                                     should_cancel=self._cancelled)
                 except Exception as e:
                     dc_core.dlog("GIF EXCEPTION: " + repr(e))
                     ok, msg, mb = False, f'{E("ov_err_prefix")} {str(e)[:60]}', 0.0
@@ -6817,8 +6819,9 @@ class VideoEditor(tk.Toplevel):
                         ok, msg, mb = False, E("ed_montage_fail"), 0.0
                     else:
                         ok, msg, mb = dc_core.export_gif(
-                            joined, out_path, [(0.0, tot)],
-                            progress_cb=lambda p: prog(60.0 + p * 0.4))
+                            joined, out_path, [(0.0, tot)], target,
+                            progress_cb=lambda p: prog(60.0 + p * 0.4),
+                            should_cancel=self._cancelled)
                 except Exception as e:
                     dc_core.dlog("GIF EXCEPTION: " + repr(e))
                     ok, msg, mb = False, f'{E("ov_err_prefix")} {str(e)[:60]}', 0.0

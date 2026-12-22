@@ -184,6 +184,23 @@ class RegressionTests(unittest.TestCase):
     def p(self, n):
         return os.path.join(self.d, n)
 
+    def test_gif_always_fits_limit(self):
+        src, out = self.p("noise.mp4"), self.p("noise.gif")
+        _ff("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=6", "-vf", "noise=alls=40:allf=t",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", src)
+        for limit in (5, 2, 1):
+            ok, msg, mb = dc_core.export_gif(src, out, [(0, 6)], limit)
+            self.assertTrue(ok, msg)
+            self.assertLessEqual(os.path.getsize(out), limit * 1024 * 1024)
+            self.assertGreater(mb, limit * 0.5)      # і не псуємо якість більше, ніж треба
+        self.assertFalse(os.path.exists(self.p("noise.part.gif")))
+
+    def test_gif_cancel_leaves_nothing(self):
+        out = self.p("gifcancel.gif")
+        ok, _m, _mb = dc_core.export_gif(self.base, out, [(0, 4)], 20, should_cancel=lambda: True)
+        self.assertFalse(ok)
+        self.assertEqual([f for f in os.listdir(self.d) if f.startswith("gifcancel")], [])
+
     def test_rotated_phone_video_scales_short_side(self):
         rot = self.p("rot.mp4")
         _ff("-display_rotation", "90", "-i", self.base, "-c", "copy", rot)

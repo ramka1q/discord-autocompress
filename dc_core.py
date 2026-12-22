@@ -274,7 +274,7 @@ def have_ffmpeg() -> bool:
         return False
 
 
-BUILD = "2026-12-22-v3.6.0"   # маркер версії коду — щоб у логах бачити, чи юзер на новому коді
+BUILD = "2026-12-22-v3.6.1"   # маркер версії коду — щоб у логах бачити, чи юзер на новому коді
 
 
 def probe_diag(path: str) -> str:
@@ -696,39 +696,72 @@ def gif_out_name(path: str) -> str:
     return out_base(path) + "_discord.gif"
 
 
-def export_gif(path, out_path, segments, fps=14, width=480, progress_cb=None, should_cancel=None):
-    """Робить якісний GIF з обраних сегментів (2-прохідна палітра). (ok, msg, mb)."""
+GIF_MIN_W, GIF_MIN_FPS = 120, 6
+
+
+def gif_shrink(width, fps, size_mb, ceiling_mb):
+    """Наступна спроба для завеликого GIF: (ширина, fps). Розмір росте приблизно як площа × fps.
+    Спершу трохи менше кадрів (до 10 — ще плавно), решту добираємо шириною."""
+    r = ceiling_mb / size_mb * 0.93
+    new_fps = max(min(fps, 10), round(fps * r ** 0.4))
+    new_w = int(width * (r * fps / new_fps) ** 0.5) // 2 * 2
+    if new_w < 200:                          # уже дрібно — далі жертвуємо плавністю
+        new_fps = max(GIF_MIN_FPS, min(new_fps, 8))
+        new_w = int(width * min(1.0, r * fps / new_fps) ** 0.5) // 2 * 2
+    return max(GIF_MIN_W, min(new_w, width - 2)), new_fps
+
+
+@finished_only
+def export_gif(path, out_path, segments, target_mb, fps=14, width=480,
+               progress_cb=None, should_cancel=None):
+    """Якісний GIF з обраних сегментів (2-прохідна палітра), який ЗАВЖДИ вміщується в target_mb:
+    завеликий перероблюється з меншою шириною / fps. (ok, msg, mb)."""
     segs = [(float(s), float(e)) for s, e in segments if e > s]
     if not segs:
         return False, _t("core_noseg"), 0.0
     total = sum(e - s for s, e in segs)
     if total > 30:
         return False, _t("core_gif_long"), 0.0
+    cancelled = lambda: bool(should_cancel and should_cancel())
+    ceiling = target_ceiling(target_mb)
     tmpd = tempfile.mkdtemp(prefix="dgif_")
     try:
         if progress_cb:
-            progress_cb(15)
+            progress_cb(5)
         trimmed = _cut_join(path, segs, tmpd, audio=False)
+        if cancelled():
+            return False, cancelled_msg(), 0.0
         if not trimmed:
             return False, _t("core_gif_fail"), 0.0
-        if progress_cb:
-            progress_cb(50)
-        vf = f"fps={fps},scale={width}:-1:flags=lanczos"
+        src_w = ffprobe_info(trimmed)["width"]
+        if src_w:
+            width = min(width, src_w)            # маленьке відео не розтягуємо
         pal = os.path.join(tmpd, "pal.png")
-        subprocess.run(["ffmpeg", "-y", "-i", trimmed, "-vf", vf + ",palettegen=stats_mode=diff", pal],
-                       capture_output=True, creationflags=NO_WINDOW)
-        if not os.path.exists(pal):
-            return False, _t("core_gif_fail"), 0.0
-        if progress_cb:
-            progress_cb(75)
-        rc = subprocess.run(["ffmpeg", "-y", "-i", trimmed, "-i", pal, "-lavfi",
-                             vf + "[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=3", out_path],
-                            capture_output=True, creationflags=NO_WINDOW).returncode
-        if rc != 0 or not os.path.exists(out_path):
-            return False, _t("core_gif_fail"), 0.0
-        if progress_cb:
-            progress_cb(100)
-        return True, "OK", os.path.getsize(out_path) / 1024 / 1024
+        done = 20.0
+        for _try in range(8):
+            span = (98.0 - done) * 0.6           # повторна спроба не відкидає смужку назад
+            vf = f"fps={fps},scale={width}:-2:flags=lanczos"
+            for cmd, part in (
+                    (["-vf", vf + ",palettegen=stats_mode=diff", "-update", "1", pal], 0.35),
+                    (["-i", pal, "-lavfi", vf + "[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=3",
+                      out_path], 0.65)):
+                rc = _run_pass(["ffmpeg", "-y", "-i", trimmed, *cmd], total, done, span * part,
+                               progress_cb, should_cancel)
+                if cancelled():
+                    return False, cancelled_msg(), 0.0
+                if rc != 0:
+                    return False, _t("core_gif_fail"), 0.0
+                done += span * part
+            mb = os.path.getsize(out_path) / 1024 / 1024
+            dlog(f"GIF try={_try} {width}px {fps}fps -> {mb:.2f} MB (ceil {ceiling:.2f})")
+            if mb <= ceiling:
+                if progress_cb:
+                    progress_cb(100)
+                return True, "OK", mb
+            if width <= GIF_MIN_W and fps <= GIF_MIN_FPS:
+                break
+            width, fps = gif_shrink(width, fps, mb, ceiling)
+        return False, _t("core_gif_big"), 0.0
     finally:
         shutil.rmtree(tmpd, ignore_errors=True)
 
