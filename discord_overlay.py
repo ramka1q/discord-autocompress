@@ -35,6 +35,13 @@ import icons
 import jokes
 import stats
 
+SKIP_SYNC = "file:///dac-skip"     # «адреса», з якої лаунчер одразу отримує відмову
+# Перезапуск каже лаунчеру в exe не качати файли знову (див. restart_app) — далі ця мітка не потрібна,
+# інакше update.py теж вважав би її адресою репозиторію.
+if os.environ.get("DAC_REPO_RAW") == SKIP_SYNC:
+    del os.environ["DAC_REPO_RAW"]
+import update  # noqa: E402,F401  (одразу: вмикає «спершу IPv4» для всіх завантажень програми)
+
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".discord_overlay.json")
 FREE_LIMIT_MB = 20
 
@@ -1748,7 +1755,6 @@ class Watcher:
         self.root.after(30000 if show_news else 8000, self._offer_effectcraft)
         # кнопка «Експорт у Discord» у EffectCraft: стежимо за папкою, куди вона рендерить
         self.root.after(3000, self._start_ec_export)
-        self.root.after(3000, self._heal_watch)
 
     def _self_heal(self):
         """Обгортка: після докачування сповіщає потік Tk («healdone»), а якщо змінились файли
@@ -1863,12 +1869,8 @@ class Watcher:
         except Exception as e:
             dc_core.dlog("web after update fail " + repr(e))
 
-    def _heal_watch(self, tries=0):
-        """Головний потік: чекаємо прапорець від _self_heal і перезапускаємось, коли вільно."""
-        if getattr(self, "_heal_restart", None) is None:
-            if tries < 120:                         # ~4 хв після старту
-                self.root.after(2000, lambda: self._heal_watch(tries + 1))
-            return
+    def app_busy(self):
+        """Щось відкрите, що перезапуск зруйнував би: стиснення або редактор."""
         busy = bool(self.overlay_open)
         try:
             ed = sys.modules.get("editor")
@@ -1877,11 +1879,28 @@ class Watcher:
                                    for w in self.root.winfo_children())
         except Exception:
             pass
-        if busy:
-            self.root.after(5000, lambda: self._heal_watch(tries))
-            return
-        dc_core.dlog("self-heal: restarting into the new version")
-        self.restart_app()
+        return busy
+
+    def restart_when_idle(self):
+        """Перезапуск у нову версію, але НІКОЛИ посеред роботи (раніше «Оновити» в меню закривало
+        програму разом із відкритим редактором — виглядало як виліт). True — доведеться почекати."""
+        if getattr(self, "_restart_pending", False):
+            return True
+        busy = self.app_busy()
+        if not busy:
+            self.restart_app()
+            return False
+        self._restart_pending = True
+        dc_core.dlog("restart postponed: editor or compress window is open")
+        self.root.after(3000, lambda: self._restart_wait(0))
+        return True
+
+    def _restart_wait(self, idle):
+        # 12 с тиші після закриття: за цей час вставляється файл і видаляється непотрібна копія
+        idle = 0 if self.app_busy() else idle + 3
+        if idle >= 12:
+            return self.restart_app()
+        self.root.after(3000, lambda: self._restart_wait(idle))
 
     @staticmethod
     def _tk_error(exc, val, tb):
@@ -2066,6 +2085,9 @@ class Watcher:
             env = {k: v for k, v in os.environ.items()
                    if not k.startswith("_PYI") and not k.startswith("_MEI")
                    and k not in ("TCL_LIBRARY", "TK_LIBRARY", "TKPATH")}
+            # файли вже свіжі: лаунчер в exe не має качати їх удруге. Старий лаунчер чекає мертвий
+            # IPv6 по ~80 с на КОЖЕН файл, і після перезапуску програма «зникала» на пів години.
+            env["DAC_REPO_RAW"] = SKIP_SYNC
             # shell=True з РЯДКОМ (не списком!) — інакше вкладені лапки ламаються
             # й Windows бачить '\' як команду («Windows cannot find '\'»).
             subprocess.Popen(full, shell=True, creationflags=0x08000000, env=env)
@@ -2172,7 +2194,7 @@ class Watcher:
             library.open_empty_editor(self)
 
         kw = dict(on_save=self._on_settings_save, on_apply=self._on_settings_apply,
-                  on_close=_closed, on_restart=self.restart_app,
+                  on_close=_closed, on_restart=self.restart_when_idle,
                   on_editor=_editor, on_gallery=lambda: self.open_gallery())
         try:
             self.settings_win = settings_app.SettingsApp(self.root, self.cfg, tab=tab, **kw)
@@ -2427,6 +2449,9 @@ class Watcher:
             return
         if mode == "healdone":
             self._show_pending_news()
+            if getattr(self, "_heal_restart", None) is not None:
+                self._heal_restart = None
+                self.restart_when_idle()
             return
         if mode == "ecexport":
             self._ec_export(path, size)

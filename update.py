@@ -17,6 +17,7 @@
 import json
 import os
 import re
+import socket
 import sys
 import urllib.parse
 import urllib.request
@@ -35,6 +36,23 @@ REPO_RAW = os.environ.get(
 HERE = os.path.dirname(os.path.abspath(__file__))
 MARKER = os.path.join(HERE, ".autoupdate")   # є лише в друга -> дозвіл на оновлення
 TIMEOUT = 15
+
+
+def prefer_ipv4():
+    """IPv4 — першим. Python пробує адреси по черзі й на кожну чекає до 20 с, а Windows віддає
+    IPv6 першими: якщо IPv6 у мережі «мертвий», кожен файл з GitHub чекав ~80 с і програма
+    стартувала понад 40 хвилин. IPv6 лишається запасним (мережі лише з IPv6 працюють)."""
+    orig = socket.getaddrinfo
+    if getattr(orig, "_v4_first", False):
+        return
+
+    def getaddrinfo(*a, **k):
+        return sorted(orig(*a, **k), key=lambda r: r[0] != socket.AF_INET)
+    getaddrinfo._v4_first = True
+    socket.getaddrinfo = getaddrinfo
+
+
+prefer_ipv4()
 
 
 def _pinned_base(raw=None) -> str:

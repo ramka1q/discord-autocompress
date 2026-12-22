@@ -448,7 +448,7 @@ function onEvent(ev) {
     else if (ev.state === "wait") { u.text = T("upd_player_wait", { s: ev.pct }); u.warn = true; }
     else if (ev.state === "done") {
       u.busy = false; u.warn = !ev.ok; u.pct = ev.ok ? 100 : null;
-      u.text = !ev.ok ? T("update_fail") : (ev.changed ? T("upd_restarting") : T("up_to_date"));
+      u.text = !ev.ok ? T("update_fail") : (ev.changed ? T(ev.later ? "upd_later" : "upd_restarting") : T("up_to_date"));
     } else if (ev.state === "error") { u.busy = false; u.text = T("update_fail"); u.warn = true; }
     if (PAGE === "menu" && TAB === "updates") {
       const s = $("#upd_status"), b = $("#upd_bar");

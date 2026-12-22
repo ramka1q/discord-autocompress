@@ -495,7 +495,7 @@ class Bridge:
             monetize.open_url(monetize.DONATE_URL)
 
     def act_restart(self, a):
-        self.on_tk(self.w.restart_app)
+        self.on_tk(self.w.restart_when_idle)
 
     def act_hide_main(self, a):
         hide_main()
@@ -558,10 +558,11 @@ class Bridge:
                         changed = 1
                 except Exception:
                     pass
-            self.emit("update", state="done", ok=ok, changed=changed)
+            later = bool(ok and changed and self.on_tk(self.w.app_busy, wait=True, timeout=10))
+            self.emit("update", state="done", ok=ok, changed=changed, later=later)
             if ok and changed:
                 time.sleep(1.0)
-                self.on_tk(self.w.restart_app)
+                self.on_tk(self.w.restart_when_idle)
         return self._bg("update", work)
 
     def act_perf(self, a):

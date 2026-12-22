@@ -315,5 +315,63 @@ class PasteTests(unittest.TestCase):
         self.assertEqual(self.w._clip_info["entries"], ["x.mp4"])
 
 
+class RestartTests(unittest.TestCase):
+    """Виліт 2026-12-22: перезапуск з відкритим редактором і «зникла» програма після нього."""
+
+    def _watcher(self):
+        import types
+        import discord_overlay as o
+        w = types.SimpleNamespace(overlay_open=True, restarts=0, later=[])
+        w.root = types.SimpleNamespace(winfo_children=lambda: [],
+                                       after=lambda ms, fn: w.later.append(fn))
+        w.restart_app = lambda: setattr(w, "restarts", w.restarts + 1)
+        for n in ("app_busy", "restart_when_idle", "_restart_wait"):
+            setattr(w, n, types.MethodType(getattr(o.Watcher, n), w))
+        return w
+
+    def test_never_restarts_while_editor_is_open(self):
+        w = self._watcher()
+        self.assertTrue(w.restart_when_idle())
+        self.assertTrue(w.restart_when_idle())       # друге натискання не плодить таймерів
+        self.assertEqual(len(w.later), 1)
+        for _ in range(200):
+            w.later.pop()()
+        self.assertEqual(w.restarts, 0)
+        w.overlay_open = False
+        for _ in range(10):
+            if w.later:
+                w.later.pop()()
+        self.assertEqual(w.restarts, 1)
+
+    def test_restarts_at_once_when_idle(self):
+        w = self._watcher()
+        w.overlay_open = False
+        self.assertFalse(w.restart_when_idle())
+        self.assertEqual(w.restarts, 1)
+
+    def test_ipv4_goes_first(self):
+        import socket
+        import update
+        real, v6, v4 = socket.getaddrinfo, (socket.AF_INET6, "a"), (socket.AF_INET, "b")
+        try:
+            socket.getaddrinfo = lambda *a, **k: [v6, v4]
+            update.prefer_ipv4()
+            self.assertEqual(socket.getaddrinfo("x", 1), [v4, v6])
+        finally:
+            socket.getaddrinfo = real
+
+    def test_restart_skips_launcher_download(self):
+        import time
+        import discord_overlay as o
+        import launcher
+        t = time.time()
+        old, launcher.REPO_RAW = launcher.REPO_RAW, o.SKIP_SYNC
+        try:
+            self.assertEqual(launcher.sync_code(tempfile.gettempdir()), -1)
+        finally:
+            launcher.REPO_RAW = old
+        self.assertLess(time.time() - t, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,16 @@ replaced — версія, яка замінила це оновлення кр�
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.6.2", "date": "2026-12-22 10:27", "items": [
+        {"icon": "check", "tab": None,
+         "uk": ("Оновлення більше не закриває редактор", "Якщо натиснути «Оновити», а потім відкрити редактор, програма могла перезапуститися просто посеред роботи, і це виглядало як виліт. Тепер вона чекає, поки закриєш редактор чи вікно стиснення."),
+         "ru": ("Обновление больше не закрывает редактор", "Если нажать «Обновить», а потом открыть редактор, программа могла перезапуститься прямо посреди работы, и это выглядело как вылет. Теперь она ждёт, пока закроешь редактор или окно сжатия."),
+         "en": ("Updating no longer closes the editor", "If you pressed Update and then opened the editor, the app could restart in the middle of your work, which looked like a crash. Now it waits until you close the editor or the compress window.")},
+        {"icon": "bolt", "tab": None,
+         "uk": ("Програма не зникає після перезапуску", "У мережах, де не працює IPv6, програма після перезапуску могла не з'являтися понад пів години. Тепер перезапуск швидкий, а оновлення качаються за секунди."),
+         "ru": ("Программа не пропадает после перезапуска", "В сетях, где не работает IPv6, программа после перезапуска могла не появляться больше получаса. Теперь перезапуск быстрый, а обновления качаются за секунды."),
+         "en": ("The app no longer vanishes after a restart", "On networks where IPv6 doesn't work, the app could take over half an hour to come back after a restart. Now the restart is quick and updates download in seconds.")},
+    ]},
     {"v": "3.6.1", "date": "2026-12-22 10:08", "items": [
         {"icon": "check", "tab": None,
          "uk": ("GIF завжди влазить у ліміт Discord", "Раніше GIF з редактора робився одного розміру, скільки б він не важив, і міг вийти, наприклад, 29 МБ при ліміті 20. Тепер завеликий GIF програма сама переробляє трохи меншим, поки він не влізе."),

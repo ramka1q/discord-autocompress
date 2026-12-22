@@ -17,6 +17,7 @@ Python, тож користувачу НЕ треба нічого встано�
 """
 import json
 import os
+import socket
 import sys
 import urllib.parse
 import urllib.request
@@ -71,6 +72,23 @@ def exe_dir() -> str:
 
 def is_installed_here() -> bool:
     return getattr(sys, "frozen", False) and os.path.exists(os.path.join(exe_dir(), MARKER))
+
+
+def prefer_ipv4():
+    """IPv4 — першим. Python пробує адреси по черзі й на кожну чекає до 20 с, а Windows віддає
+    IPv6 першими: якщо IPv6 у мережі «мертвий», кожен файл з GitHub чекав ~80 с і програма
+    стартувала понад 40 хвилин. IPv6 лишається запасним (мережі лише з IPv6 працюють)."""
+    orig = socket.getaddrinfo
+    if getattr(orig, "_v4_first", False):
+        return
+
+    def getaddrinfo(*a, **k):
+        return sorted(orig(*a, **k), key=lambda r: r[0] != socket.AF_INET)
+    getaddrinfo._v4_first = True
+    socket.getaddrinfo = getaddrinfo
+
+
+prefer_ipv4()
 
 
 def _pinned_base(raw=None) -> str:
