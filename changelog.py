@@ -12,6 +12,28 @@ replaced — версія, яка замінила це оновлення кр�
 REPO_URL = "https://github.com/ramka1q/discord-autocompress"
 
 CHANGES = [
+    {"v": "3.6.0", "date": "2026-12-22 09:16", "items": [
+        {"icon": "sparkle", "tab": "general",
+         "uk": ("Зручніше меню і вікно стиснення", "Текст яскравіший і читається поверх місяця. Перемикач спрацьовує від кліку на весь рядок, ліміт Discord стоїть одразу вгорі, а сторінка більше не стрибає на початок після зміни налаштувань. У вікні стиснення видно, скільки файл важить і скільки буде важити, а в історії — на скільки відсотків він зменшився. Подвійний клік в історії копіює файл."),
+         "ru": ("Удобнее меню и окно сжатия", "Текст ярче и читается поверх луны. Переключатель срабатывает от клика по всей строке, лимит Discord стоит сразу вверху, а страница больше не прыгает в начало после смены настроек. В окне сжатия видно, сколько файл весит и сколько будет весить, а в истории — на сколько процентов он уменьшился. Двойной клик в истории копирует файл."),
+         "en": ("A handier menu and compress window", "Text is brighter and readable over the moon. A switch reacts to a click anywhere on its row, the Discord limit is right at the top, and the page no longer jumps to the start when you change a setting. The compress window shows the size now and the size to come, and the history shows how many percent were saved. Double-click in the history copies the file.")},
+        {"icon": "bolt", "tab": None,
+         "uk": ("«Скасувати» спрацьовує з першого разу", "Під час стиснення кнопка могла не помітити клік, бо вікно постійно перемальовувалось. Тепер скасування зупиняє все одразу і не лишає на диску недоробленого файла."),
+         "ru": ("«Отменить» срабатывает с первого раза", "Во время сжатия кнопка могла не заметить клик, потому что окно постоянно перерисовывалось. Теперь отмена останавливает всё сразу и не оставляет на диске недоделанный файл."),
+         "en": ("Cancel works the first time", "During compression the button could miss a click because the window kept redrawing. Now cancelling stops everything at once and leaves no unfinished file on the disk.")},
+        {"icon": "check", "tab": None,
+         "uk": ("Вставка в Discord надійніша", "Програма могла перестати перехоплювати Ctrl+V, якщо комп'ютер довго не перезавантажували, або пропустити файл, коли буфер обміну був зайнятий. Якщо вставити кілька файлів разом, інші більше не губляться. А копія не видаляється, якщо файл не вдалося покласти в буфер."),
+         "ru": ("Вставка в Discord надёжнее", "Программа могла перестать перехватывать Ctrl+V, если компьютер долго не перезагружали, или пропустить файл, когда буфер обмена был занят. Если вставить несколько файлов вместе, остальные больше не теряются. А копия не удаляется, если файл не удалось положить в буфер."),
+         "en": ("Pasting into Discord is more reliable", "The app could stop catching Ctrl+V when the PC had been on for weeks, or miss a file while the clipboard was busy. When you paste several files at once, the others no longer get lost. And the copy isn't deleted if the file couldn't be put on the clipboard.")},
+        {"icon": "film", "tab": None,
+         "uk": ("Відео з телефона і записи без тривалості", "Вертикальні відео з телефона більше не виходять замалими чи боком, а webm без записаної тривалості стискаються без помилки. Довге аудіо справді вкладається в ліміт, а якщо це неможливо, програма чесно про це каже."),
+         "ru": ("Видео с телефона и записи без длительности", "Вертикальные видео с телефона больше не выходят слишком маленькими или боком, а webm без записанной длительности сжимаются без ошибки. Длинное аудио действительно влезает в лимит, а если это невозможно, программа честно об этом говорит."),
+         "en": ("Phone videos and recordings without a duration", "Vertical phone videos no longer come out too small or sideways, and webm files with no stored duration compress without an error. Long audio really fits the limit, and if it can't, the app says so.")},
+        {"icon": "check", "tab": None,
+         "uk": ("Редактор: можна монтувати далі після збереження", "Після питання «Лишити копію?» кнопки збереження зникали назавжди. Тепер перша ж правка їх повертає. І одна невдача програвача більше не перемикає редактор на повільніший."),
+         "ru": ("Редактор: можно монтировать дальше после сохранения", "После вопроса «Оставить копию?» кнопки сохранения пропадали навсегда. Теперь первая же правка их возвращает. И один сбой проигрывателя больше не переключает редактор на более медленный."),
+         "en": ("Editor: keep editing after saving", "After the Keep the copy question the save buttons were gone for good. Now your first edit brings them back. And a single player hiccup no longer switches the editor to the slower one.")},
+    ]},
     {"v": "3.5.29", "date": "2026-12-04 15:46", "items": [
         {"icon": "check", "tab": None,
          "uk": ("«Що нового» більше не показує слова замість значків", "Після оновлення вікно «Що нового» могло відкритися раніше, ніж докачалися нові файли вікон, і тоді замість значків було написано «film» чи «check». Тепер воно чекає, поки оновлення докачається, а вже відкриті вікна програми самі перевідкриваються з новими файлами."),

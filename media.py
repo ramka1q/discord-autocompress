@@ -46,6 +46,7 @@ def image_dims(path: str):
         return 0, 0
 
 
+@dc_core.finished_only
 def compress_image(path, out_path, target_mb, progress_cb=None, should_cancel=None):
     """Стискає фото у WebP під ліміт: підбирає якість, за потреби зменшує роздільність.
     Повертає (ok, message, final_mb). WebP тримає прозорість і добре тисне."""
@@ -61,7 +62,6 @@ def compress_image(path, out_path, target_mb, progress_cb=None, should_cancel=No
     qualities = [90, 80, 70, 60, 50]
     max_steps = 30
     step = 0
-    best = None
     for _round in range(8):
         vf = []
         if w and sc < 1.0:
@@ -73,14 +73,15 @@ def compress_image(path, out_path, target_mb, progress_cb=None, should_cancel=No
             step += 1
             if progress_cb:
                 progress_cb(min(99.0, step / max_steps * 100.0))
-            r = subprocess.run(
+            rc = dc_core._run_pass(
                 ["ffmpeg", "-y", "-i", path, *vf, "-c:v", "libwebp",
                  "-quality", str(q), "-compression_level", "6", *loop, out_path],
-                capture_output=True, creationflags=NO_WINDOW)
-            if r.returncode != 0 or not os.path.exists(out_path):
+                0, 0, 0, None, should_cancel)      # «Скасувати» зупиняє ffmpeg одразу
+            if should_cancel and should_cancel():
+                return False, dc_core.cancelled_msg(), 0.0
+            if rc != 0 or not os.path.exists(out_path):
                 continue
             mb = os.path.getsize(out_path) / 1024 / 1024
-            best = mb
             if mb <= ceiling:
                 if progress_cb:
                     progress_cb(100.0)
@@ -92,8 +93,8 @@ def compress_image(path, out_path, target_mb, progress_cb=None, should_cancel=No
         # наступна роздільність — з оцінки, наскільки перевищили (площа ~ розмір файла)
         ratio = (ceiling / mb) ** 0.5 if mb else 0.7
         sc *= max(0.3, min(0.85, ratio * 0.95))
-    if best is not None:
-        return True, "OK", best   # не влізло ідеально, але це найменше, що вийшло
+    if mb is not None and mb <= target_mb:
+        return True, "OK", mb     # у стелю із запасом не влізло, але в сам ліміт — так
     return False, dc_core._t("core_img_fail"), 0.0
 
 
@@ -108,9 +109,19 @@ def audio_info(path: str):
         return {"duration": 0.0}
 
 
+def _mp3_args(kbps) -> list:
+    """MP3 під бітрейт. Нижче 32 kbps формат уміє лише з 22 кГц — тоді ще й моно (для мови норм)."""
+    a = ["-vn", "-c:a", "libmp3lame", "-b:a", f"{kbps}k"]
+    return a + (["-ac", "1", "-ar", "22050"] if kbps < 48 else [])
+
+
+MIN_MP3 = 16
+
+
+@dc_core.finished_only
 def compress_audio(path, out_path, target_mb, cap_kbps=320,
                    progress_cb=None, should_cancel=None):
-    """Стискає звук у MP3 під ліміт: бітрейт рахується з тривалості (стеля 320, підлога 32).
+    """Стискає звук у MP3 під ліміт: бітрейт рахується з тривалості (стеля 320, підлога 16).
     Повертає (ok, message, final_mb)."""
     info = audio_info(path)
     dur = info["duration"]
@@ -118,23 +129,27 @@ def compress_audio(path, out_path, target_mb, cap_kbps=320,
         return False, dc_core._t("core_nodur"), 0.0
     ceiling_bits = dc_core.target_ceiling(target_mb) * 8 * 1024 * 1024
     kbps = int(ceiling_bits / dur / 1000)
-    kbps = max(32, min(cap_kbps, kbps))
+    if kbps < MIN_MP3:             # раніше казали «Готово», а Discord не приймав завеликий файл
+        return False, dc_core._t("core_lowbr_a"), 0.0
+    kbps = min(cap_kbps, kbps)
 
     for attempt in range(4):
         if should_cancel and should_cancel():
             return False, dc_core.cancelled_msg(), 0.0
-        if progress_cb:
-            progress_cb(min(95.0, 25.0 * (attempt + 1)))
-        r = subprocess.run(
-            ["ffmpeg", "-y", "-i", path, "-vn", "-c:a", "libmp3lame",
-             "-b:a", f"{kbps}k", out_path],
-            capture_output=True, creationflags=NO_WINDOW)
-        if r.returncode != 0 or not os.path.exists(out_path):
+        rc = dc_core._run_pass(["ffmpeg", "-y", "-i", path, *_mp3_args(kbps), out_path],
+                               dur, 0.0, 99.0, progress_cb, should_cancel)     # справжній відсоток
+        if should_cancel and should_cancel():
+            return False, dc_core.cancelled_msg(), 0.0
+        if rc != 0 or not os.path.exists(out_path):
             return False, dc_core._t("core_audio_fail"), 0.0
         mb = os.path.getsize(out_path) / 1024 / 1024
-        if mb <= dc_core.target_ceiling(target_mb) or kbps <= 32:
+        if mb <= dc_core.target_ceiling(target_mb):
             if progress_cb:
                 progress_cb(100.0)
             return True, "OK", mb
-        kbps = max(32, int(kbps * (dc_core.target_ceiling(target_mb) / mb) * 0.95))
-    return True, "OK", mb
+        if kbps <= MIN_MP3:
+            break
+        kbps = max(MIN_MP3, int(kbps * (dc_core.target_ceiling(target_mb) / mb) * 0.95))
+    if mb <= target_mb:
+        return True, "OK", mb
+    return False, dc_core._t("core_lowbr_a"), mb

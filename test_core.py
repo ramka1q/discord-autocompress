@@ -166,5 +166,137 @@ class EncodeTests(unittest.TestCase):
         self.assertLessEqual(mb, dc_core.target_ceiling(0.5))
 
 
+@unittest.skipUnless(HAVE_FF, "ffmpeg not found")
+class RegressionTests(unittest.TestCase):
+    """Баги, знайдені 2026-12-22 — кожен тут падав до виправлення."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.d = tempfile.mkdtemp(prefix="dac_reg_")
+        cls.base = os.path.join(cls.d, "b.mp4")
+        _ff("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=4", "-f", "lavfi", "-i", "sine=d=4",
+            "-c:v", "libx264", "-b:v", "12M", "-pix_fmt", "yuv420p", "-c:a", "aac", cls.base)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.d, ignore_errors=True)
+
+    def p(self, n):
+        return os.path.join(self.d, n)
+
+    def test_rotated_phone_video_scales_short_side(self):
+        rot = self.p("rot.mp4")
+        _ff("-display_rotation", "90", "-i", self.base, "-c", "copy", rot)
+        info = dc_core.ffprobe_info(rot)
+        self.assertEqual((info["width"], info["height"]), (720, 1280))
+        for enc in ("x264", None):
+            out = self.p("rot_out.mp4")
+            ok, msg, _ = dc_core.compress(rot, out, 2, 360, 96, info, force_enc=enc)
+            self.assertTrue(ok, msg)
+            i = dc_core.ffprobe_info(out)
+            self.assertEqual((i["width"], i["height"]), (360, 640), enc)
+
+    def test_webm_without_duration(self):
+        w = self.p("live.webm")
+        with open(w, "wb") as f:
+            subprocess.run(["ffmpeg", "-v", "error", "-i", self.base, "-c:v", "libvpx", "-deadline", "realtime",
+                            "-cpu-used", "8", "-an", "-live", "1", "-f", "webm", "pipe:1"], stdout=f,
+                           check=True, creationflags=dc_core.NO_WINDOW)
+        self.assertAlmostEqual(dc_core.ffprobe_info(w)["duration"], 4, delta=0.3)
+
+    def test_broken_file_has_zero_duration(self):
+        b = self.p("broken.mp4")
+        with open(b, "wb") as f:
+            f.write(b"not a video" * 100)
+        self.assertEqual(dc_core.ffprobe_info(b)["duration"], 0)
+
+    def test_audio_never_reports_ok_over_limit(self):
+        a = self.p("long.m4a")
+        _ff("-f", "lavfi", "-i", "anoisesrc=d=1800:c=pink", "-ac", "1", "-ar", "16000", "-b:a", "24k", a)
+        out = self.p("long.mp3")
+        ok, msg, mb = media.compress_audio(a, out, 5)                 # 30 хв у 5 МБ — ~22 kbps, влазить
+        self.assertTrue(ok, msg)
+        self.assertLessEqual(os.path.getsize(out) / 1048576, 5)
+        self.assertFalse(media.compress_audio(a, self.p("no.mp3"), 1)[0])   # у 1 МБ — чесна відмова
+        self.assertFalse(os.path.exists(self.p("no.mp3")))
+
+    def test_cancel_leaves_nothing_and_keeps_old_result(self):
+        out = self.p("c.mp4")
+        with open(out, "wb") as f:
+            f.write(b"old")
+        n = [0]
+
+        def sc():
+            n[0] += 1
+            return n[0] > 2
+        info = dc_core.ffprobe_info(self.base)
+        ok, msg, _ = dc_core.compress(self.base, out, 2, 0, 96, info, should_cancel=sc, force_enc="x264")
+        self.assertEqual((ok, msg), (False, dc_core.cancelled_msg()))
+        with open(out, "rb") as f:
+            self.assertEqual(f.read(), b"old")
+        self.assertFalse(os.path.exists(self.p("c.part.mp4")))
+        n[0] = 0
+        _ok, msg, _ = dc_core.compress_segments(self.base, out, 2, 0, 96, info, [(0, 1), (2, 3)], should_cancel=sc)
+        self.assertEqual(msg, dc_core.cancelled_msg())                # а не «не вдалося вирізати»
+
+
+class PasteTests(unittest.TestCase):
+    """Рішення про перехоплення Ctrl+V (без вікон, хуків і справжнього буфера)."""
+
+    def setUp(self):
+        import types
+        import discord_overlay as o
+        self.o = o
+        self.w = o.Watcher.__new__(o.Watcher)
+        self.w.cfg = {"target_mb": 20}
+        self.w._clip_info = {}
+        self.w._hit_rest = {}
+        self.fake = types.SimpleNamespace(seq=1, files=None)
+        self.real = (o.clipboard_files, o.foreground_title)
+        o.clipboard_files = lambda: self.fake.files
+        o.foreground_title = lambda: (0, "general - Discord")
+
+    def tearDown(self):
+        self.o.clipboard_files, self.o.foreground_title = self.real
+
+    def test_other_files_of_the_paste_are_kept(self):
+        mb = 1048576
+        self.w._clip_entries = lambda: [("a.png", mb, "image"), ("v.mp4", 50 * mb, "video"),
+                                        ("doc.pdf", mb, ""), ("w.mp4", 90 * mb, "video")]
+        hit = self.w._should_intercept()
+        self.assertEqual((hit[1], hit[4]), ("v.mp4", "big"))
+        self.assertEqual(self.w._hit_rest["extra"], ["a.png", "doc.pdf"])
+        self.assertEqual([e[0] for e in self.w._hit_rest["big"]], ["w.mp4"])
+
+    def test_own_windows_are_not_discord(self):
+        self.assertFalse(self.w._paste_target(0, "Discord Auto-Compress"))
+        self.assertFalse(self.w._paste_target(0, "Notepad"))
+        self.assertTrue(self.w._paste_target(0, "#general | Server - Discord"))
+
+    def test_busy_clipboard_is_not_remembered_as_empty(self):
+        import time
+
+        class Stop(BaseException):
+            pass
+        calls = [None, ["x.mp4"]]
+        self.o.clipboard_files = lambda: calls.pop(0)
+        self.w._scan_files = lambda f: list(f)
+        real, ticks = time.sleep, [0]
+
+        def fake_sleep(_s):
+            ticks[0] += 1
+            if ticks[0] == 1:
+                self.assertNotIn("entries", self.w._clip_info)
+            else:
+                raise Stop
+        time.sleep = fake_sleep
+        try:
+            with self.assertRaises(Stop):
+                self.w._clip_watch()
+        finally:
+            time.sleep = real
+        self.assertEqual(self.w._clip_info["entries"], ["x.mp4"])
+
+
 if __name__ == "__main__":
     unittest.main()

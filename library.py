@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import zlib
 import threading
 import time
 import tkinter as tk
@@ -81,7 +82,8 @@ def _thumb(path, w=192, h=108) -> str:
         return ""
     cache = os.path.join(tempfile.gettempdir(), "dac_lib_thumbs")
     os.makedirs(cache, exist_ok=True)
-    key = f"{abs(hash(path))}_{int(os.path.getmtime(path))}.png"
+    # crc32, а не hash(): той після кожного запуску інший, тож мініатюри робились заново без кінця
+    key = f"{zlib.crc32(path.encode('utf-8')):08x}_{w}_{int(os.path.getmtime(path))}.png"
     out = os.path.join(cache, key)
     if not os.path.exists(out):
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "0.3", "-i", path, "-frames:v", "1", "-vf",

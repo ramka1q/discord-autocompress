@@ -2734,9 +2734,14 @@ class VideoEditor(tk.Toplevel):
             t, eof = self._mpv.clock() if self._mpv else (None, False)
             since = time.monotonic() - self._play_launch_t
             if t is None or t < 0:
-                if since > 2.0:                  # mpv не запустив (граф не прийнято) -> ffplay
-                    dc_core.dlog("MPV: no playback -> ffplay for this session")
-                    self._mpv_bad = True
+                left = (self._play_end - self._play_start) / max(0.01, self._play_sp)
+                if left < 0.5 and since > left + 0.3:
+                    return self._advance_or_stop()   # уривок на пару кадрів: mpv вже дограв його
+                if since > 2.0:                  # mpv не запустив (граф не прийнято / диск не встиг)
+                    # один збій — ще раз тим самим програвачем; лише два поспіль -> ffplay
+                    self._mpv_fails = getattr(self, "_mpv_fails", 0) + 1
+                    dc_core.dlog(f"MPV: no playback (try {self._mpv_fails})")
+                    self._mpv_bad = self._mpv_fails >= 2
                     self._mpv_mode = False
                     self._mpv_hide()
                     return self._launch(self._play_start, self._play_end - self._play_start)
@@ -2746,6 +2751,7 @@ class VideoEditor(tk.Toplevel):
                 if pos < self._play_start - 0.05 or pos > self._play_end + 1.0:
                     pos = self._play_start           # ще не встиг перейти на нове місце
                 elif pos > self._play_start + 0.05:
+                    self._mpv_fails = 0
                     self._mpv_started = True         # реально поїхало — тепер «кінець файла» правдивий
             if self._mpv_started and since > 0.05 and eof:
                 dc_core.dlog(f"MPV eof at pos={pos:.2f}")
@@ -2995,6 +3001,7 @@ class VideoEditor(tk.Toplevel):
                 [dict(t) for t in self.texts], (self._ratio, self._bgmode))
 
     def _push_undo(self):
+        self._end_keep()
         self._edit_gen += 1
         self._undo.append(self._snapshot())
         if len(self._undo) > 80:
@@ -3002,6 +3009,7 @@ class VideoEditor(tk.Toplevel):
         self._redo.clear()
 
     def _apply_state(self, st):
+        self._end_keep()
         self._msel = set()
         pieces, order, sel, snds, ovls = st[:5]
         self.texts = [dict(t) for t in (st[5] if len(st) > 5 else [])]
@@ -6069,8 +6077,8 @@ class VideoEditor(tk.Toplevel):
         return "break"
 
     def _update_info(self):
-        if self.busy:
-            return
+        if self.busy or self._closed or getattr(self, "_keep_row", None) is not None:
+            return                  # (під час питання «Лишити копію?» його текст не затираємо)
         if self._empty and not self.snds:
             self.info_lbl.config(text=E("ed_add_first"), fg=C_MUTED)
             self.export_btn.config(state="disabled")
@@ -6458,7 +6466,9 @@ class VideoEditor(tk.Toplevel):
                     chain = [vf]
                     use_a = False
                 else:
-                    gpu = hw == "h264_nvenc" and dc_core.gpu_decode_ok(src["path"])
+                    # відео «на боці» (з телефона) повертає лише процесорний декодер — інакше лежало б боком
+                    gpu = (hw == "h264_nvenc" and dc_core.gpu_decode_ok(src["path"])
+                           and not dc_core.is_rotated(src["path"]))
                     cmd += [*(dc_core.GPU_IN if gpu else []), "-ss", f"{p['s']:.3f}",
                             "-t", f"{p['e'] - p['s']:.3f}", "-i", src["path"]]
                     chain = [self._vspeed(p), vf]
@@ -6880,14 +6890,15 @@ class VideoEditor(tk.Toplevel):
                          orig_mb, mb, [out_path])
         except Exception:
             pass
+        copied = False
         try:
-            host.set_clipboard_files([out_path])
+            copied = host.set_clipboard_files([out_path])
             if self.watcher:
                 self.watcher.mark_self_clipboard()
         except Exception:
             pass
         pasted = ""
-        if self.cfg.get("auto_paste", True) and self.discord_hwnd:
+        if copied and self.cfg.get("auto_paste", True) and self.discord_hwnd:
             try:
                 host.user32.SetForegroundWindow(self.discord_hwnd)
                 self.after(180, host.send_ctrl_v)
@@ -6900,18 +6911,34 @@ class VideoEditor(tk.Toplevel):
         if policy == "ask":
             self._ask_keep(out_path)
         else:
-            if policy == "never":
+            if policy == "never" and copied:
                 self._schedule_delete([out_path])
             self.after(2600, self._close)
 
     def _ask_keep(self, out_path):
         ec = self.export_btn.master
+        # кнопки експорту лише ХОВАЄМО (раніше знищували: якщо монтувати далі, кожна дія падала з
+        # помилкою і зберегти ще раз було неможливо). Перша ж правка повертає їх — _end_keep
+        self._end_keep()
         for w in ec.winfo_children():
-            w.destroy()
+            w.pack_forget()
+        self._keep_row = kr = tk.Frame(ec, bg=C_DARK)
+        kr.pack(side="left")
         self.info_lbl.config(text=E("ov_keep_q"), fg=C_TEXT)
-        self._btn(ec, E("ov_keep"), self._close, primary=False).pack(side="left", padx=4)
-        self._btn(ec, E("ov_delete"),
+        self._btn(kr, E("ov_keep"), self._close, primary=False).pack(side="left", padx=4)
+        self._btn(kr, E("ov_delete"),
                   lambda: (self._schedule_delete([out_path]), self._close())).pack(side="left", padx=4)
+
+    def _end_keep(self):
+        """Прибирає питання «Лишити копію?» і повертає кнопки експорту (монтаж триває, копія лишається)."""
+        kr, self._keep_row = getattr(self, "_keep_row", None), None
+        if kr is None:
+            return
+        ec = kr.master
+        kr.destroy()
+        for w in ec.winfo_children():
+            w.pack(side="left", padx=3)
+        self.export_btn.config(state="normal")
 
     def _schedule_delete(self, paths):
         """Видаляє файли з затримкою у ФОНОВОМУ потоці (переживає закриття вікна)."""

@@ -5,6 +5,8 @@ dc_core — спільне ядро стиснення відео під Discord
 і авто-вартовим (discord_autowatch.py).
 Тільки стандартна бібліотека + ffmpeg/ffprobe у PATH.
 """
+import functools
+import json
 import math
 import os
 import re
@@ -221,11 +223,46 @@ def dlog(msg: str):
     """Проста діагностика у файл (%TEMP%\\dac_debug.log). Ніколи не кидає виняток."""
     try:
         with open(DEBUG_LOG, "a", encoding="utf-8") as f:
-            f.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
+            f.write(f"{time.strftime('%m-%d %H:%M:%S')} {msg}\n")
     except Exception:
         pass
 TIME_RE = re.compile(r"out_time=(\d+):(\d+):(\d+\.\d+)")
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".m4v", ".wmv", ".mpg", ".mpeg", ".ts"}
+
+
+def write_json(path, data):
+    """Атомарний запис: спершу поруч у .tmp, тоді заміна. Якщо ПК вимкнувся посеред запису,
+    налаштування чи статистика не перетворюються на обірваний файл (і не скидаються)."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def finished_only(fn):
+    """Стискає у файл «….part» поруч, і лише ГОТОВИЙ результат отримує своє ім'я: скасування,
+    помилка чи закрите вікно більше не лишають на диску недороблений файл."""
+    @functools.wraps(fn)
+    def run(path, out_path, *args, **kw):
+        root, ext = os.path.splitext(out_path)
+        tmp = root + ".part" + ext
+        try:
+            ok, msg, mb = fn(path, tmp, *args, **kw)
+            if ok:
+                for i in range(5):
+                    try:
+                        os.replace(tmp, out_path)
+                        break
+                    except PermissionError:      # старий результат ще читає Discord / антивірус
+                        if i == 4:
+                            return False, _t("core_busy"), 0.0
+                        time.sleep(0.4)
+            return ok, msg, mb
+        finally:
+            _cleanup_outputs([tmp])
+    return run
 
 
 def have_ffmpeg() -> bool:
@@ -237,7 +274,7 @@ def have_ffmpeg() -> bool:
         return False
 
 
-BUILD = "2026-11-20-v3.2.7-ready-windows"   # маркер версії коду — щоб у логах бачити, чи юзер на новому коді
+BUILD = "2026-12-22-v3.6.0"   # маркер версії коду — щоб у логах бачити, чи юзер на новому коді
 
 
 def probe_diag(path: str) -> str:
@@ -252,40 +289,81 @@ def probe_diag(path: str) -> str:
             fdur.replace("\n", " "))
 
 
-def ffprobe_info(path: str) -> dict:
-    """{'duration','width','height','has_audio'}; кидає виняток при помилці."""
-    def probe(args):
-        out = subprocess.run(["ffprobe", "-v", "error", *args],
-                             capture_output=True, text=True, creationflags=NO_WINDOW)
-        return out.stdout.strip()
+_ROTATED = {}      # шлях -> чи відео лежить «на боці» (прапорець повороту 90°/270° з телефона)
 
-    duration = float(probe(["-show_entries", "format=duration",
-                            "-of", "default=noprint_wrappers=1:nokey=1", path]) or 0)
-    wh = probe(["-select_streams", "v:0", "-show_entries", "stream=width,height",
-                "-of", "csv=s=x:p=0", path])
-    width = height = 0
-    if "x" in wh:
-        try:
-            width, height = (int(x) for x in wh.split("x")[:2])
-        except ValueError:
-            pass
-    acodec = probe(["-select_streams", "a:0", "-show_entries", "stream=codec_type",
-                    "-of", "default=noprint_wrappers=1:nokey=1", path])
-    rfr = probe(["-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
-                 "-of", "default=noprint_wrappers=1:nokey=1", path])
-    fps = 30.0
+
+def is_rotated(path) -> bool:
+    """Чи кадри у файлі збережені боком (телефон пише 1920x1080 + «поверни на 90°»)."""
+    if path not in _ROTATED:
+        ffprobe_info(path)
+    return _ROTATED.get(path, False)
+
+
+def _num(v) -> float:
     try:
-        num, den = rfr.split("/")
-        fps = float(num) / float(den) if float(den) else float(num)
+        f = float(v)
+        return f if f == f and f > 0 else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _measure_duration(path) -> float:
+    """Тривалість за останнім пакетом: у webm із браузерного запису її в заголовку немає («N/A»)."""
+    last = 0.0
+    p = subprocess.Popen(["ffprobe", "-v", "error", "-show_entries", "packet=pts_time",
+                          "-of", "csv=p=0", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+    for line in p.stdout:
+        last = max(last, _num(line.strip().strip(",")))
+    p.wait()
+    p.stdout.close()
+    return last
+
+
+def ffprobe_info(path: str) -> dict:
+    """{'duration','width','height','has_audio','fps','rotated'}. width/height — як відео ВИДНО
+    (з урахуванням повороту з телефона). Пошкоджений файл -> duration 0."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                          "format=duration:stream=codec_type,width,height,r_frame_rate,duration"
+                          ":stream_disposition=attached_pic:stream_side_data=rotation:stream_tags=rotate",
+                          "-of", "json", path],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         creationflags=NO_WINDOW).stdout
+    try:
+        d = json.loads(out or "{}")
+    except ValueError:
+        d = {}
+    streams = d.get("streams") or []
+    vids = [s for s in streams if s.get("codec_type") == "video"]
+    # обкладинка (attached_pic) — не відео, якщо є справжній відеопотік
+    v = next((s for s in vids if not (s.get("disposition") or {}).get("attached_pic")),
+             vids[0] if vids else {})
+    has_audio = any(s.get("codec_type") == "audio" for s in streams)
+    duration = _num((d.get("format") or {}).get("duration")) or \
+        max([_num(s.get("duration")) for s in streams] or [0.0])
+    if not duration and streams:
+        duration = _measure_duration(path)
+    width, height = int(v.get("width") or 0), int(v.get("height") or 0)
+    rot = (v.get("tags") or {}).get("rotate") or 0
+    for sd in v.get("side_data_list") or []:
+        if "rotation" in sd:
+            rot = sd["rotation"]
+    try:
+        rotated = int(round(float(rot))) % 180 != 0
+    except (TypeError, ValueError):
+        rotated = False
+    if rotated:
+        width, height = height, width
+    _ROTATED[path] = rotated
+    try:
+        num, _, den = str(v.get("r_frame_rate") or "").partition("/")
+        fps = float(num) / float(den or 1)
     except (ValueError, ZeroDivisionError):
-        try:
-            fps = float(rfr)
-        except ValueError:
-            pass
+        fps = 30.0
     if fps <= 0 or fps > 240:
         fps = 30.0
     return {"duration": duration, "width": width, "height": height,
-            "has_audio": acodec.strip() == "audio", "fps": fps}
+            "has_audio": has_audio, "fps": fps, "rotated": rotated}
 
 
 def target_ceiling(target_mb: float) -> float:
@@ -379,6 +457,7 @@ def _run_pass(cmd, duration, base_pct, span, progress_cb, should_cancel):
     return proc.returncode
 
 
+@finished_only
 def compress(path, out_path, target_mb, scale, audio_kbps, info,
              progress_cb=None, should_cancel=None, start=None, dur=None, force_enc=None):
     """Двопрохідне H.264 з ГАРАНТІЄЮ розміру під ліміт Discord.
@@ -428,9 +507,11 @@ def compress(path, out_path, target_mb, scale, audio_kbps, info,
         final_mb = 0.0
         # NVIDIA: декод + масштаб теж на відеокарті (у 5–7 разів швидше, процесор вільний)
         gpu = hw == "h264_nvenc" and gpu_decode_ok(path)
+        # відеокарта масштабує кадр таким, як він лежить у файлі (поворот лишається прапорцем)
+        gpu_portrait = portrait != bool(info.get("rotated"))
         for attempt in range(4):
             if gpu:
-                gvf = ((f"scale_cuda={scale}:-2:format=nv12" if portrait
+                gvf = ((f"scale_cuda={scale}:-2:format=nv12" if gpu_portrait
                         else f"scale_cuda=-2:{scale}:format=nv12") if scale else "scale_cuda=format=nv12")
                 cmd = ["ffmpeg", "-y", *GPU_IN, *inss, "-i", path, *outdur, *cfr, "-vf", gvf,
                        *_hw_args(hw, kb), *audio_args, "-movflags", "+faststart", out_path]
@@ -553,6 +634,8 @@ def compress_segments(path, out_path, target_mb, scale, audio_kbps, info, segmen
             cmd += (["-c:a", "aac", "-b:a", "192k"] if has_audio else ["-an"])
             cmd += ["-video_track_timescale", "90000", segf]
             rc = _run_pass(cmd, e - s, i / n * 35.0, 35.0 / n, progress_cb, should_cancel)
+            if should_cancel and should_cancel():
+                return False, cancelled_msg(), 0.0
             if rc != 0 or not os.path.exists(segf):
                 return False, _t("core_cut"), 0.0
             files.append(segf)

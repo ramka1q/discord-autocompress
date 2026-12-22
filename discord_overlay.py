@@ -134,6 +134,7 @@ kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
 kernel32.GlobalLock.restype = ctypes.c_void_p
 kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
 kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
 kernel32.GetModuleHandleW.restype = ctypes.c_void_p
 shell32.DragQueryFileW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_wchar_p, ctypes.c_uint]
 shell32.DragQueryFileW.restype = ctypes.c_uint
@@ -166,8 +167,8 @@ def foreground_title() -> tuple:
 _CLIP_CACHE = {"seq": None, "files": []}
 
 
-def clipboard_files() -> list:
-    """Файли з буфера обміну. Раніше, якщо буфер саме тримала інша програма (Discord читає його
+def clipboard_files():
+    """Файли з буфера обміну (None — буфер зайнятий, вміст НЕВІДОМИЙ). Раніше, якщо буфер саме тримала інша програма (Discord читає його
     при фокусі, Провідник, історія Win+V), OpenClipboard не вдавався і ми бачили «порожньо» —
     вікно стиснення інколи просто не з'являлось. Тепер кілька коротких спроб, а як не вийшло —
     останній прочитаний список для того самого вмісту буфера (номер послідовності не змінився)."""
@@ -182,8 +183,7 @@ def clipboard_files() -> list:
     else:
         if seq is not None and seq == _CLIP_CACHE["seq"]:
             return list(_CLIP_CACHE["files"])
-        dc_core.dlog("clipboard busy -> no files")
-        return []
+        return None
     files = []
     try:
         h = user32.GetClipboardData(CF_HDROP)
@@ -212,14 +212,22 @@ def set_clipboard_files(paths: list) -> bool:
     df.fWide = True
     ctypes.memmove(ptr + offset, data, len(data))
     kernel32.GlobalUnlock(h)
-    if not user32.OpenClipboard(None):
+    for _ in range(25):               # буфер часто на мить тримає інша програма — чекаємо до ~0.5 с
+        if user32.OpenClipboard(None):
+            break
+        time.sleep(0.02)
+    else:
+        kernel32.GlobalFree(h)
+        dc_core.dlog("clipboard busy -> file NOT copied")
         return False
     try:
         user32.EmptyClipboard()
-        user32.SetClipboardData(CF_HDROP, h)
+        ok = bool(user32.SetClipboardData(CF_HDROP, h))
     finally:
         user32.CloseClipboard()
-    return True
+    if not ok:
+        kernel32.GlobalFree(h)        # після вдалого SetClipboardData пам'яттю володіє Windows
+    return ok
 
 
 def send_ctrl_v():
@@ -262,8 +270,7 @@ def load_config() -> dict:
 
 def save_config(cfg: dict):
     try:
-        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, ensure_ascii=False)
+        dc_core.write_json(CONFIG_PATH, cfg)
     except Exception:
         pass
 
@@ -298,8 +305,12 @@ class Overlay(tk.Toplevel):
     HEAD = 46            # висота «шапки» з логотипом і хрестиком
 
     def __init__(self, master, file_path, size_mb, cfg, discord_hwnd, on_close,
-                 watcher=None, kind="video"):
+                 watcher=None, kind="video", extra=(), queue_next=()):
         super().__init__(master)
+        self.extra = list(extra)         # інші файли тієї ж вставки, що й так влазять — підуть разом
+        self.queue_next = list(queue_next)   # інші ЗАВЕЛИКІ файли тієї ж вставки — після цього
+        self.finished = False            # стиснення вдалося (а не «закрили / скасували»)
+        self._clip_ok = True
         self.file_path, self.size_mb, self.cfg = file_path, size_mb, cfg
         self.discord_hwnd, self.on_close, self.watcher = discord_hwnd, on_close, watcher
         self.kind = kind                 # "video" | "image" | "audio" | "shrink"
@@ -828,7 +839,10 @@ class Overlay(tk.Toplevel):
     def _show_offer(self):
         self._clear()
         self._screen = "offer"
-        name = ui.ellipsize(self, os.path.basename(self.file_path), self._full_w(), 10)
+        more = len(self.extra) + len(self.queue_next)
+        tail = f"  +{more}" if more else ""         # разом із ним вставляли ще N файлів
+        name = ui.ellipsize(self, os.path.basename(self.file_path),
+                            self._full_w() - (34 if more else 0), 10) + tail
         icon = {"video": "video", "image": "image", "audio": "audio", "shrink": "shrink"}.get(self.kind, "video")
         big = {"video": "ov_video_big", "image": "ov_image_big",
                "audio": "ov_audio_big", "shrink": "ov_shrink_q"}.get(self.kind, "ov_video_big")
@@ -883,7 +897,7 @@ class Overlay(tk.Toplevel):
         self._btn_full(L("close"), self._close, y + 50, primary=False)
         self._set_height(y + 50 + 50)
 
-    def _show_progress(self, title=None):
+    def _show_progress(self, title=None, target=None):
         self._clear()
         self._screen = "progress"
         self._set_height(430)
@@ -895,7 +909,9 @@ class Overlay(tk.Toplevel):
         r = self._ring
         self._glow(r["cx"], r["cy"], r["R"], ui.mix(C_BLURPLE, ui.accent2(self.P), 0.5), 0.22)
         self._text(title or L("ov_working"), 240, 15, C_TEXT)
-        self.sub_id = self._text("", 264, 10, C_MUTED, bold=False)
+        u = L("unit_mb")
+        sub = f"{self.size_mb:.1f} {u}  →  ≈ {target:g} {u}" if target else ""
+        self.sub_id = self._text(sub, 266, 10, C_MUTED, bold=False)
         # цікавий факт про програму — щоб скоротати час завантаження
         self.joke_id = self._text("", 312, 9, C_MUTED, bold=False, width=self.W - 96)
         self._jokes_eff = jokes.facts_for(LANG)                          # факти поточною мовою
@@ -965,10 +981,10 @@ class Overlay(tk.Toplevel):
         except Exception:
             pct = 0
         if pct > 0:
-            self._text(f"−{pct}%", 200, 24, col)
+            self._text(f"−{pct}%", 203, 24, col)
         self._text(f"{self.size_mb:.1f} {u}  →  {final_mb:.2f} {u}", 236, 10, C_MUTED, bold=False)
         self._notify_done(f"{self.size_mb:.1f} → {final_mb:.2f} {u}", pasted)
-        msg = L("ov_pasted") if pasted else L("ov_in_clip")
+        msg = L("ov_pasted") if pasted else L("ov_in_clip" if self._clip_ok else "ov_clip_busy")
         self._chip(cx, 268, msg, ui.ink(ui.mix(C_BG2, col, 0.35)), ui.mix(C_BG2, col, 0.35), size=9)
         y = self._total_saved_line(298, milestone)
 
@@ -981,7 +997,7 @@ class Overlay(tk.Toplevel):
             self._msg_y = y + 108
             self._set_height(y + 128)
         else:
-            if policy == "never":
+            if policy == "never" and self._clip_ok:      # не скопіювалось — це єдиний примірник
                 self._schedule_delete([self.out_path] if self.out_path else [])
             self._btn_full(L("ov_done"), self._close, y + 40)
             self._set_height(y + 96)
@@ -1022,8 +1038,13 @@ class Overlay(tk.Toplevel):
             if self._screen not in ("done", "done_split", "batch"):
                 return
             try:
-                w = self.winfo_containing(self.winfo_pointerx(), self.winfo_pointery())
-                hover = w is not None and w.winfo_toplevel() is self
+                if self._mirror is not None:        # картку показує веб-вікно, а Tk-вікно за екраном
+                    px, py = self.winfo_pointerxy()
+                    hover = (self._visible and self._x <= px < self._x + self.W
+                             and self._y <= py < self._y + self.H)
+                else:
+                    w = self.winfo_containing(self.winfo_pointerx(), self.winfo_pointery())
+                    hover = w is not None and w.winfo_toplevel() is self
             except (tk.TclError, KeyError):
                 hover = False
             if not hover:
@@ -1087,11 +1108,14 @@ class Overlay(tk.Toplevel):
 
     def _paste_files(self, paths):
         try:
-            set_clipboard_files(paths)
+            self._clip_ok = set_clipboard_files(paths)
             if self.watcher:
                 self.watcher.mark_self_clipboard()
-        except Exception:
-            pass
+        except Exception as e:
+            dc_core.dlog("paste files fail " + repr(e))
+            self._clip_ok = False
+        if not self._clip_ok:
+            return False          # у буфері досі ОРИГІНАЛ: Ctrl+V вставив би завеликий файл
         if self.cfg.get("auto_paste", True) and self.discord_hwnd and len(paths) <= 10:
             try:
                 ok = user32.SetForegroundWindow(self.discord_hwnd)
@@ -1115,7 +1139,7 @@ class Overlay(tk.Toplevel):
     def _run_media(self, fn, out_path, target_override=None):
         target = float(target_override) if target_override else float(self.cfg["target_mb"])
         self.cancel["flag"] = False
-        self._show_progress(title=L("ov_working"))
+        self._show_progress(title=L("ov_working"), target=target)
 
         def worker():
             try:
@@ -1279,7 +1303,7 @@ class Overlay(tk.Toplevel):
                  if self.cfg.get("auto_scale", True) else 0)
         out_path = dc_core.output_name(self.file_path, target)
         self.cancel["flag"] = False
-        self._show_progress()
+        self._show_progress(target=target)
 
         def worker():
             try:
@@ -1298,11 +1322,8 @@ class Overlay(tk.Toplevel):
 
     def _after(self, ok, out_path, final_mb, target, msg=""):
         if not ok or self.cancel["flag"]:
-            if os.path.exists(out_path):
-                try:
-                    os.remove(out_path)
-                except OSError:
-                    pass
+            # недороблений файл прибирає dc_core.finished_only; out_path тут — хіба що СТАРИЙ
+            # готовий результат, його скасування чіпати не повинно
             if self.cancel["flag"]:
                 return self._close()
             allow = self.kind in ("video", "shrink")
@@ -1313,7 +1334,8 @@ class Overlay(tk.Toplevel):
             milestone = stats.record(self.kind, self.size_mb, final_mb, [out_path])
         except Exception:
             milestone = 0
-        pasted = self._paste_files([out_path])
+        self.finished = True
+        pasted = self._paste_files(([out_path] + self.extra)[:10])
         self._show_done(final_mb, final_mb <= target, pasted, milestone=milestone)
 
     # ---- розділення довгого відео на кілька частин ----
@@ -1374,26 +1396,28 @@ class Overlay(tk.Toplevel):
         except Exception:
             pass
         # Discord бере МАКС 10 вкладень за раз -> >10 файлів шлемо пачками по 10
-        if len(outs) > 10:
-            self._batches = [outs[i:i + 10] for i in range(0, len(outs), 10)]
+        self.finished = True
+        self._send = outs + self.extra      # частини + решта файлів тієї ж вставки
+        if len(self._send) > 10:
+            self._batches = [self._send[i:i + 10] for i in range(0, len(self._send), 10)]
             self._batch_i = 0
             pasted = self._paste_files(self._batches[0])
             self._show_batches(pasted)
         else:
-            pasted = self._paste_files(outs)
+            pasted = self._paste_files(self._send)
             self._show_done_split(len(outs), pasted)
 
     def _show_batches(self, pasted):
         """Екран пакетної відправки: показує поточну пачку 1–10, потім кнопку «наступні»."""
         self._clear()
         self._screen = "batch"
-        total = len(self.out_paths)
+        total = len(self._send)
         b = self._batch_i
         lo, hi = b * 10 + 1, min(total, (b + 1) * 10)
         cx = self.W // 2
         self._glow(cx, 100, 34, C_GREEN, 0.3)
         self._done_ring(cx, 100, C_GREEN)
-        key = "ov_batch_in" if pasted else "ov_batch_clip"
+        key = "ov_batch_in" if pasted else ("ov_batch_clip" if self._clip_ok else "ov_clip_busy")
         self._text(L(key, a=lo, b=hi, total=total), 164, 12, C_TEXT)
         if b + 1 < len(self._batches):
             self._text(L("ov_batch_hint"), 192, 10, C_MUTED, bold=False)
@@ -1423,6 +1447,8 @@ class Overlay(tk.Toplevel):
         self._text(L("ov_done_parts", n=n), 164, 16, C_TEXT)
         if pasted:
             msg = L("ov_pasted")
+        elif not self._clip_ok:
+            msg = L("ov_clip_busy")
         elif n > 10:
             msg = L("ov_all_clip")
         else:
@@ -1444,7 +1470,7 @@ class Overlay(tk.Toplevel):
             self._msg_y = y + 108
             self._set_height(y + 128)
         else:
-            if policy == "never":
+            if policy == "never" and self._clip_ok:
                 self._schedule_delete(outs)
             self._btn_full(L("ov_done"), self._close, y + 40)
             self._set_height(y + 96)
@@ -1483,6 +1509,8 @@ class Overlay(tk.Toplevel):
         finally:
             if self.on_close:
                 self.on_close()
+                if self.finished and self.queue_next and self.watcher:
+                    self.watcher.next_big(self.discord_hwnd, self.queue_next)
 
     def _drag_start(self, e):
         self._d = (e.x, e.y)
@@ -1699,6 +1727,7 @@ class Watcher:
         self._cooldown_until = 0
         self._clip_info = {}
         self._ov = None
+        self._hit_rest = {}              # інші файли останньої перехопленої вставки
         threading.Thread(target=self._clip_watch, daemon=True).start()
         threading.Thread(target=self._hook_thread, daemon=True).start()
         self.root.after(120, self._poll_queue)
@@ -1895,9 +1924,9 @@ class Watcher:
             return
         effectcraft.bring_front(hwnd)
         if size <= limit:
-            set_clipboard_files([path])
-            self.mark_self_clipboard()
-            self.root.after(250, send_ctrl_v)
+            if set_clipboard_files([path]):
+                self.mark_self_clipboard()
+                self.root.after(250, send_ctrl_v)
             return
         self._handle_hit(hwnd, path, size, "video", "big")
         ov = self._ov
@@ -2203,8 +2232,10 @@ class Watcher:
             self.open_settings(tab="appearance")
 
     def mark_self_clipboard(self):
-        # ми самі поклали файл — стартуємо коротку «паузу», щоб не зреагувати на свою ж вставку
-        self._cooldown_until = kernel32.GetTickCount() + 1500
+        # ми самі поклали файл — стартуємо коротку «паузу», щоб не зреагувати на свою ж вставку.
+        # time.monotonic, а не GetTickCount: той (зі знаком) після ~25 днів роботи Windows стає
+        # від'ємним, умова «now >= 0» не виконувалась, і Ctrl+V не перехоплювався взагалі
+        self._cooldown_until = time.monotonic() + 1.5
 
     # ---- буфер обміну аналізуємо ЗАЗДАЛЕГІДЬ, у фоні ----
     @staticmethod
@@ -2229,7 +2260,9 @@ class Watcher:
                 seq = user32.GetClipboardSequenceNumber()
                 if seq != self._clip_info.get("seq"):
                     files = clipboard_files()
-                    if user32.GetClipboardSequenceNumber() == seq:
+                    # None = буфер зайнятий: НЕ запам'ятовуємо «порожньо», а пробуємо ще. Раніше
+                    # порожній список лишався за цим копіюванням, і вікно для нього не з'являлось
+                    if files is not None and user32.GetClipboardSequenceNumber() == seq:
                         self._clip_info = {"seq": seq, "entries": self._scan_files(files)}
             except Exception as e:
                 dc_core.dlog("clip watch fail " + repr(e))
@@ -2242,12 +2275,33 @@ class Watcher:
                 return list(info["entries"])
         except Exception:
             pass
-        return self._scan_files(clipboard_files())     # щойно скопіювали — рахуємо тут
+        files = clipboard_files()                      # щойно скопіювали — рахуємо тут
+        if files is None:
+            dc_core.dlog("clipboard busy on paste -> files unknown")
+        return self._scan_files(files or [])
+
+    @staticmethod
+    def _paste_target(hwnd, title):
+        """Чи це Discord (програма або вкладка браузера), а не щось інше зі словом «discord» у
+        заголовку: наші власні вікна (у редакторі Ctrl+V вставляє кліп!) чи тека в Провіднику."""
+        t = title.lower()
+        if "discord" not in t or t.startswith(("discord auto-compress", "dac overlay")):
+            return False
+        try:
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == os.getpid():
+                return False
+            buf = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(ctypes.c_void_p(hwnd), buf, 64)
+            return buf.value not in ("CabinetWClass", "ExploreWClass", "Progman", "WorkerW")
+        except Exception:
+            return True
 
     # ---- перевірка: чи треба перехопити цю вставку ----
     def _should_intercept(self):
         hwnd, title = foreground_title()
-        if "discord" not in title.lower():
+        if not self._paste_target(hwnd, title):
             return None
         limit = self.cfg["target_mb"] * 1024 * 1024
         enabled = {"video": self.cfg.get("compress_video", True),
@@ -2267,6 +2321,10 @@ class Watcher:
             if not kind or not enabled.get(kind):
                 continue
             if size > limit:
+                # решта файлів цієї ж вставки не має губитися (ми ж з'їдаємо весь Ctrl+V)
+                rest = [e for e in entries if e[0] != path]
+                big = [e for e in rest if e[1] > limit and enabled.get(e[2])]
+                self._hit_rest = {"path": path, "big": big, "extra": [e[0] for e in rest if e[1] <= limit]}
                 return (hwnd, path, size, kind, "big")          # завелике -> перехопити й стиснути
             # влазить, але відео й ≥1.3 МБ -> пропонуємо стиснути дрібніше (значок, БЕЗ блокування)
             if (small_hit is None and kind == "video" and size >= 1.3 * 1024 * 1024
@@ -2288,7 +2346,7 @@ class Watcher:
                     return 1          # Ctrl+Alt+E -> «Мої монтажі», далі клавішу не пускаємо
                 if (kb.vkCode == VK_V and not (kb.flags & LLKHF_INJECTED)
                         and (user32.GetAsyncKeyState(VK_CONTROL) & 0x8000)):
-                    now = kernel32.GetTickCount()
+                    now = time.monotonic()
                     # вікно стиснення вже відкрите (сховане / «Готово») — теж перехоплюємо:
                     # _handle_hit покаже його або замінить новим (раніше Ctrl+V тоді просто ігнорувався)
                     ov_ok = not self.overlay_open or getattr(self, "_ov", None) is not None
@@ -2299,7 +2357,7 @@ class Watcher:
                         if dt > 0.15:     # Windows чекає хук лише ~0.3 с, далі пропускає клавішу без нас
                             dc_core.dlog(f"hook slow: {dt * 1000:.0f} ms hit={hit[4] if hit else None}")
                         if hit:
-                            self._cooldown_until = now + 1500
+                            self._cooldown_until = now + 1.5
                             self.q.put(hit)
                             # блокуємо вставку ЛИШЕ для завеликих; для «стиснути дрібніше»
                             # пускаємо вставку як є — покажемо лише значок-пропозицію
@@ -2396,8 +2454,25 @@ class Watcher:
             ov._close()
         self.overlay_open = True
         dc_core.dlog(f"overlay OPEN {os.path.basename(path)} {size / 1048576:.1f}MB kind={kind}")
+        rest = self._hit_rest if self._hit_rest.get("path") == path else {}
+        self._hit_rest = {}
+        if not self.cfg.get("block_paste", True):
+            rest = {}                      # вставку не блокували — решта файлів уже в Discord
         self._ov = Overlay(self.root, path, size / 1024 / 1024, self.cfg, hwnd,
-                           on_close=self._closed, watcher=self, kind=kind)
+                           on_close=self._closed, watcher=self, kind=kind,
+                           extra=rest.get("extra", ()), queue_next=rest.get("big", ()))
+
+    def next_big(self, hwnd, entries):
+        """У тій самій вставці було кілька завеликих файлів: цей готовий — пропонуємо наступний."""
+        def go():
+            if self.overlay_open:
+                return
+            left = [e for e in entries if os.path.isfile(e[0])]
+            if left:
+                path, size, kind = left[0]
+                self._hit_rest = {"path": path, "big": left[1:], "extra": []}
+                self._handle_hit(hwnd, path, size, kind, "big")
+        self.root.after(500, go)
 
     def _check_stale_overlay(self):
         """overlay_open=True, а вікна вже немає (знищене без on_close) -> скидаємо, інакше

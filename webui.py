@@ -374,7 +374,8 @@ class Bridge:
         if not p:
             return {"ok": False}
         import discord_overlay as h
-        h.set_clipboard_files([p])
+        if not h.set_clipboard_files([p]):
+            return {"ok": False, "busy": True}
         try:
             self.w.mark_self_clipboard()
         except Exception:
@@ -425,8 +426,8 @@ class Bridge:
         if not paths:
             return {"ok": False}
         import discord_overlay as h
-        h.set_clipboard_files(paths)
-        return {"ok": True}
+        ok = h.set_clipboard_files(paths)
+        return {"ok": ok, "busy": not ok}
 
     def act_hist_open(self, a):
         e, paths = self._hist(a.get("i"))

@@ -23,8 +23,8 @@ function ts(t, withYear) { const d = new Date(t * 1000), p = n => String(n).padS
 const LOGO = `<svg viewBox="0 0 24 24" fill="none" stroke="#f5f5f2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10M7.5 10 12 14.5 16.5 10M6 19h12"/></svg>`;
 
 // ---------- маленькі компоненти ----------
-function toggle(key) { return `<label class="sw"><input type="checkbox" data-k="${key}" ${ST.cfg[key] ? "checked" : ""}><i></i></label>`; }
-function row(title, desc, key) { return `<div class="row"><div class="tx"><b>${esc(title)}</b>${desc ? `<span>${esc(desc)}</span>` : ""}</div>${toggle(key)}</div>`; }
+function toggle(key) { return `<span class="sw"><input type="checkbox" role="switch" data-k="${key}" ${ST.cfg[key] ? "checked" : ""}><i></i></span>`; }
+function row(title, desc, key) { return `<label class="row"><div class="tx"><b>${esc(title)}</b>${desc ? `<span>${esc(desc)}</span>` : ""}</div>${toggle(key)}</label>`; }
 function seg(key, opts) {
   return `<div class="seg" data-seg="${key}">` + opts.map(([v, l, sub]) =>
     `<button data-v="${esc(v)}" class="${String(ST.cfg[key]) === String(v) ? "on" : ""}">${esc(l)}${sub !== undefined ? `<small>${esc(sub || " ")}</small>` : ""}</button>`).join("") + "</div>";
@@ -51,12 +51,10 @@ const HEADS = { general: ["tab_general", "st_general_sub"], media: ["tab_media",
 const PAGES = {
   general() {
     const s = ST.stats;
-    let h = `<section class="glass hero rise"><div class="plus" data-do="open_editor" title="${esc(T("st_editor_open"))}">+</div><div style="flex:1">
+    let h = `<section class="glass hero rise"><button class="plus" data-do="open_editor" title="${esc(T("st_editor_open"))}" aria-label="${esc(T("st_editor_open"))}">+</button><div style="flex:1">
       <h3>${esc(T("st_ready"))}</h3><div class="muted">${esc(T("st_ready_body", { mb: ST.cfg.target_mb }))}</div>
       ${s.files ? `<div class="stats label dim">${esc(T("st_ready_stats", { files: s.files, saved: fmtMB(s.saved_mb) }))}</div>` : ""}</div></section>`;
-    h += card(T("st_editor_title"), T("st_editor_sub"), `<div class="btns"><button class="btn primary" data-do="open_editor">${esc(T("st_editor_open"))}</button>
-      <button class="btn" data-do="open_gallery">${esc(T("st_editor_gallery"))}</button></div>
-      <div class="label dim" style="margin:18px 0 8px">${esc(T("st_editor_app"))}</div>
+    const ed = card(T("st_editor_title"), T("st_editor_sub"), `<div class="label dim" style="margin:4px 0 8px">${esc(T("st_editor_app"))}</div>
       ${seg("editor_app", [["builtin", T("ed_app_ours")], ["effectcraft", "EffectCraft"]])}
       <div class="btns" style="margin-top:12px"><span class="muted" style="flex:1">${esc(ST.effectcraft ? T("ec_found", { p: ST.effectcraft }) : T("ec_missing"))}</span>
       ${ST.effectcraft ? "" : `<button class="btn sm primary" data-do="install_effectcraft">${esc(T("ec_install_btn"))}</button>`}
@@ -68,7 +66,7 @@ const PAGES = {
     const a = ST.cfg.audio_kbps;
     h += card(T("st_audio"), T("st_audio_d"), `<div class="slider"><input type="range" min="0" max="320" step="32" value="${a}" data-range="audio_kbps">
       <span class="val" id="audio_val">${a ? a + " kbps" : esc(T("audio_off"))}</span></div><div class="ticks"><span>0</span><span>160</span><span>320</span></div>`);
-    return h;
+    return h + ed;
   },
   media() {
     let h = card(T("media_title"), "", row(T("media_video"), T("st_video_d"), "compress_video") + row(T("media_image"), T("st_image_d"), "compress_images")
@@ -88,15 +86,15 @@ const PAGES = {
     if (tot) h += card(T("st_by_type"), "", [["video", T("media_video")], ["image", T("media_image")], ["audio", T("media_audio")]].map(([k, n]) =>
       `<div style="display:flex;justify-content:space-between"><span>${esc(n)}</span><b>${bk[k] || 0}</b></div><div class="kbar"><i style="width:${(100 * (bk[k] || 0) / tot).toFixed(1)}%"></i></div>`).join(""));
     if (!s.history.length) return h + card(T("stats_hist"), "", `<p class="muted">${esc(T("stats_empty"))}</p>`);
-    h += card(T("stats_hist"), T("stats_hint"), `<div class="list" id="hist">` + s.history.map(e => `<div class="li" data-i="${e.i}">
-        <span class="when">${esc(ts(e.t))}</span><span class="nm">${esc(e.name)}</span><span class="mb">${(+e.orig).toFixed(1)} → ${(+e.final).toFixed(1)} ${esc(T("unit_mb"))}${e.parts > 1 ? " ×" + e.parts : ""}</span></div>`).join("")
+    h += card(T("stats_hist"), T("stats_hint"), `<div class="list" id="hist">` + s.history.map(e => `<div class="li" data-i="${e.i}" tabindex="0" role="button">
+        <span class="when">${esc(ts(e.t))}</span><span class="nm">${esc(e.name)}</span><span class="mb">${(+e.orig).toFixed(1)} → ${(+e.final).toFixed(1)} ${esc(T("unit_mb"))}${e.parts > 1 ? " ×" + e.parts : ""}</span><span class="pc">${e.orig > e.final ? "−" + Math.round((1 - e.final / e.orig) * 100) + "%" : ""}</span></div>`).join("")
       + `</div><div class="btns" style="margin-top:12px"><button class="btn sm primary" data-hist="hist_copy">${esc(T("stats_copy"))}</button>
       <button class="btn sm" data-hist="hist_open">${esc(T("stats_open"))}</button><button class="btn sm" data-do="hist_clear" data-then="reload">${esc(T("stats_clear"))}</button>
       <span class="muted" id="hist_msg"></span></div>`);
     return h;
   },
   appearance() {
-    let h = card(T("theme_title"), "", `<div class="themes">` + ST.themes.map(([k, name, bg, a1, a2]) => `<div class="theme ${ST.cfg.theme === k ? "on" : ""}" data-theme="${k}">
+    let h = card(T("theme_title"), "", `<div class="themes">` + ST.themes.map(([k, name, bg, a1, a2]) => `<div class="theme ${ST.cfg.theme === k ? "on" : ""}" data-theme="${k}" tabindex="0" role="button">
       <div class="pv" style="background:${bg}"><div style="position:absolute;left:12px;right:12px;bottom:12px;height:14px;border-radius:8px;background:linear-gradient(90deg,${a1},${a2})"></div>
       ${k === "mono" ? `<div style="position:absolute;right:-18px;top:-18px;width:60px;height:60px;border-radius:50%;background:radial-gradient(circle at 35% 70%,#fbfaf6,#a9a7a0);box-shadow:0 0 30px #fff8"></div>` : ""}</div>
       ${esc(name)}${ST.cfg.theme === k ? " ✓" : ""}</div>`).join("") + `</div><p class="sub" style="margin:14px 0 0">${esc(T("web_theme_note") === "web_theme_note" ? "" : T("web_theme_note"))}</p>`);
@@ -186,17 +184,30 @@ function benchHTML(res, at, enc) {
 }
 
 // ---------- каркас меню ----------
+let DREW = { st: null, tab: null };
+function menuPage() {
+  const [tk, sk] = HEADS[TAB] || HEADS.general;
+  return `<div class="page-head rise"><h2>${esc(T(tk))}</h2>${sk ? `<p>${esc(T(sk))}</p>` : ""}</div>${(PAGES[TAB] || PAGES.general)()}`;
+}
 function renderMenu() {
   document.title = "Discord Auto-Compress";
-  const [tk, sk] = HEADS[TAB] || HEADS.general;
-  $("#app").innerHTML = `<header class="top"><div class="brand"><div class="logo">${LOGO}</div><h1>Discord Auto-Compress</h1><span class="vchip">v${esc(ST.version)}</span></div>
-    <span class="label dim" style="margin-left:6px">${esc(released())}</span><div class="spacer"></div>
-    <button class="btn" data-do="open_gallery">${esc(T("st_editor_gallery"))}</button><button class="btn primary" data-do="open_editor">${esc(T("st_editor_open"))}</button></header>
-    <div class="layout"><nav class="glass side rise"><span class="label">Menu</span>
-      ${TABS.map(([k, tkey, ic]) => `<div class="nav ${k === TAB ? "on" : ""}" data-tab="${k}"><span class="ic">${ico(ic, 17, "")}</span>${esc(T(tkey))}${k === "gpu" && !ST.cfg.gpu_seen_web && !ST.gpu_seen ? "" : ""}</div>`).join("")}
-      <div class="foot"><b><span class="pulse"></span>${esc(T("st_status_on"))}</b>${esc(T("st_status_hint"))}<div style="margin-top:8px" class="dimc">${esc(T("autosave_hint"))}</div></div></nav>
-    <main class="main" id="main"><div class="page-head rise"><span class="label dim">Discord Auto-Compress</span><h2>${esc(T(tk))}</h2>${sk ? `<p>${esc(T(sk))}</p>` : ""}</div>
-      ${(PAGES[TAB] || PAGES.general)()}</main></div>`;
+  let main = $("#main");
+  const same = !!main && DREW.tab === TAB, y = same ? main.scrollTop : 0;   // та сама вкладка: не стрибати вгору
+  if (!main || !$(".layout") || DREW.st !== ST) {
+    $("#app").innerHTML = `<header class="top"><div class="brand"><div class="logo">${LOGO}</div><h1>Discord Auto-Compress</h1><span class="vchip" title="${esc(released())}">v${esc(ST.version)}</span></div>
+      <div class="spacer"></div>
+      <button class="btn" data-do="open_gallery">${esc(T("st_editor_gallery"))}</button><button class="btn primary" data-do="open_editor">${esc(T("st_editor_open"))}</button></header>
+      <div class="layout"><nav class="glass side">
+        ${TABS.map(([k, tkey, ic]) => `<button class="nav" data-tab="${k}"><span class="ic">${ico(ic, 17, "")}</span>${esc(T(tkey))}</button>`).join("")}
+        <div class="foot"><b><span class="pulse"></span>${esc(T("st_status_on"))}</b>${esc(T("st_status_hint"))}<div style="margin-top:8px" class="dimc">${esc(T("autosave_hint"))}</div></div></nav>
+      <main class="main" id="main"></main></div>`;
+    main = $("#main");
+  }
+  document.querySelectorAll(".nav").forEach(n => { const on = n.dataset.tab === TAB; n.classList.toggle("on", on); on ? n.setAttribute("aria-current", "page") : n.removeAttribute("aria-current"); });
+  main.classList.toggle("still", same);        // оновлення тієї ж вкладки — без повторної анімації
+  main.innerHTML = menuPage();
+  main.scrollTop = y;
+  DREW = { st: ST, tab: TAB };
 }
 
 // ---------- галерея ----------
@@ -206,7 +217,7 @@ function renderGallery() {
   $("#app").innerHTML = `<header class="top"><div class="brand"><div class="logo">${LOGO}</div><h1>${esc(T("lib_title"))}</h1><span class="vchip">${esc(ST.hotkey)}</span></div>
     <div class="spacer"></div><button class="btn" data-do="lib_folder">${esc(T("lib_folder"))}</button><button class="btn primary" data-do="open_editor" data-then="close">${esc(T("lib_new"))}</button></header>
     <div class="main" style="padding:0 22px"><p class="label dim" style="margin:6px 4px 14px">${esc(T("lib_hint"))}</p>
-    ${items.length ? `<div class="gal-grid">` + items.map((it, i) => `<div class="glass gal rise" style="animation-delay:${Math.min(i, 12) * 40}ms" data-paste="${esc(it.path)}">
+    ${items.length ? `<div class="gal-grid">` + items.map((it, i) => `<div class="glass gal rise" style="animation-delay:${Math.min(i, 12) * 40}ms" data-paste="${esc(it.path)}" tabindex="0" role="button">
       <div class="pic" ${it.audio ? "" : `style="background-image:url('/api/thumb?t=${encodeURIComponent(TOKEN)}&p=${encodeURIComponent(it.path)}')"`}>${it.audio ? ico("audio", 34, "") : ""}</div>
       <div class="nm">${esc(it.name)}</div><div class="meta"><span>${it.mb.toFixed(1)} ${esc(T("unit_mb"))} · ${esc(ts(it.t))}</span><span class="spacer"></span>
       <button class="icon-btn" data-lib="lib_play" data-p="${esc(it.path)}" >${ico("play", 16, "")}</button><button class="icon-btn" data-lib="lib_edit" data-p="${esc(it.path)}" >${ico("cut", 16, "")}</button></div></div>`).join("") + `</div>`
@@ -242,52 +253,75 @@ const emo = s => s.replace(/(\p{Extended_Pictographic}️?)/gu, '<span class="em
 // лінійні іконки замість емодзі — ті самі, що малює Tk (icons.py віддає їх у ST.icons)
 const ico = (n, px, cls = "oi") => ST.icons && ST.icons[n] ? `<svg class="${cls}" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ST.icons[n]}</svg>` : "";
 const ovIcon = ico;
+// Екран складається з шматків із ключами: змінився шматок — міняємо лише його. Раніше під час
+// стиснення вся картка перебудовувалась ~30 разів/с, кнопка зникала між натисканням і відпусканням
+// миші — і «Скасувати» інколи не спрацьовувало, а підсвітка кнопок блимала.
+let OV_NODES = new Map();
+const CYR = /[а-яіїєґё]/i;
+function ringPatch(el, r) {
+  const C = 2 * Math.PI * r.R, p = Math.max(0, Math.min(100, r.pct));
+  el.querySelector(".arc").setAttribute("stroke-dasharray", `${(C * p / 100).toFixed(1)} ${C.toFixed(1)}`);
+  el.querySelector(".pct").textContent = Math.round(p) + "%";
+  el.querySelector(".eta").textContent = r.eta || "";
+}
+function ovParts(sc) {           // [ключ, html, плавна поява?, оновлення без заміни]
+  const out = [["head", `<div class="hd" id="ovdrag"><div class="logo">${LOGO}</div><span class="label">AUTO-COMPRESS</span></div>`],
+    ["x", `<button class="x" data-ov="esc" aria-label="${esc(T("close"))}">✕</button>`]];
+  if (sc.badge) out.push(["badge", `<div class="el badge" style="left:${sc.badge.cx}px;top:${sc.badge.cy}px;width:${sc.badge.R * 2}px;height:${sc.badge.R * 2}px">${ovIcon(sc.badge.icon, Math.round(sc.badge.R * .95))}</div>`, "fadein"]);
+  if (sc.done) out.push(["done", `<div class="el done" style="left:${sc.done.cx}px;top:${sc.done.cy}px">${sc.done.ok === false ? "!" : "✓"}</div>`, "pop"]);
+  if (sc.ring) {
+    const R = sc.ring.R;
+    out.push(["ring", `<div class="el ring" style="left:${sc.ring.cx}px;top:${sc.ring.cy}px"><svg width="${R * 2 + 24}" height="${R * 2 + 24}" viewBox="${-R - 12} ${-R - 12} ${R * 2 + 24} ${R * 2 + 24}">
+      <circle r="${R}" fill="rgba(0,0,0,.5)" stroke="rgba(255,255,255,.14)" stroke-width="6"/>
+      <circle class="arc" r="${R}" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" transform="rotate(-90)"/>
+      <text class="pct" y="8" text-anchor="middle"></text><text class="eta" y="29" text-anchor="middle"></text></svg></div>`, "", el => ringPatch(el, sc.ring)]);
+  }
+  const chips = sc.chips.slice().sort((a, b) => a.x1 - b.x1);
+  chips.forEach((c, i) => {
+    out.push(["chip" + i, `<${c.hot ? "button" : "div"} class="el chip ${c.hot ? "hot" : ""}" ${c.hot ? `data-ovchip="${esc(c.tag)}"` : ""} style="left:${c.x1}px;top:${c.cy}px;width:${c.x2 - c.x1}px;height:${c.h + 4}px;font-size:${c.size + 3}px">${esc(c.t)}${ovIcon(c.ic, c.size + 5)}</${c.hot ? "button" : "div"}>`]);
+    const nx = chips[i + 1];
+    if (nx && Math.abs(nx.cy - c.cy) < 2) out.push(["arrow" + i, `<div class="el arrow" style="left:${c.x2 + 9}px;top:${c.cy}px;width:${Math.max(4, nx.x1 - c.x2 - 18)}px"></div>`]);
+  });
+  sc.texts.forEach((t, i) => {
+    const cls = t.anchor === "n" ? "n" : (t.anchor === "w" ? "w" : "");
+    const fs = t.serif ? Math.round(t.size * 1.45) : Math.round(t.size * 1.33);
+    // «МБ» праворуч від поля вводу: поле на сторінці ширше, ніж у Tk, і підпис заїжджав на рамку
+    const x = sc.entry && Math.abs(t.y - sc.entry.y) < 2 ? sc.W / 2 + 84 : t.x;
+    out.push(["t" + i, `<div class="el tx ${cls} ${t.serif ? "serif" : ""} ${CYR.test(t.t) ? "cyr" : ""}" style="left:${x}px;top:${t.y}px;${t.w ? `width:${t.w}px;` : ""}font-size:${fs}px;font-weight:${t.bold ? 700 : 500};color:${col(t.fill)}">${emo(esc(t.t))}</div>`]);
+  });
+  if (sc.entry) out.push(["entry", `<div class="el entry" style="left:${sc.W / 2}px;top:${sc.entry.y}px"><input id="ovin" inputmode="decimal" autocomplete="off"></div>`, "", (el, isNew) => {
+    const inp = el.firstElementChild;          // поки в полі друкують — його значення не чіпаємо
+    if (isNew) { inp.value = sc.entry.v; setTimeout(() => { inp.focus(); inp.select(); }, 0); }
+    else if (document.activeElement !== inp && inp.value !== sc.entry.v) inp.value = sc.entry.v;
+  }]);
+  for (const b of sc.buttons)
+    out.push(["b" + b.id, `<button class="btn ${b.kind === "primary" ? "primary" : ""}" data-ovb="${b.id}" style="left:${b.cx}px;top:${b.cy}px;width:${b.w}px">${esc(b.t)}${ovIcon(b.ic, 15)}</button>`, "fadein"]);
+  if (sc.ac) out.push(["ac", `<div class="el ac" style="left:64px;right:64px;top:${sc.ac.y}px"><i></i></div>`, "", el => { el.firstElementChild.style.width = (sc.ac.f * 100).toFixed(1) + "%"; }]);
+  return out;
+}
 function renderOverlay() {
   document.title = "DAC Overlay";
   document.body.classList.add("ov");
   const sc = OVS;
-  if (!sc) { $("#app").innerHTML = ""; OV_KEY = ""; return; }
+  if (!sc) { $("#app").innerHTML = ""; OV_KEY = ""; OV_NODES.clear(); return; }
   const key = sc.screen + "|" + sc.buttons.map(b => b.id).join(",");
-  const fresh = key !== OV_KEY; OV_KEY = key;
-  let h = `<div class="ovc"><div class="hd" id="ovdrag"><div class="logo">${LOGO}</div><span class="label">AUTO-COMPRESS</span></div><div class="x" data-ov="esc">✕</div>`;
-  if (sc.badge) h += `<div class="el badge ${fresh ? "fadein" : ""}" style="left:${sc.badge.cx}px;top:${sc.badge.cy}px;width:${sc.badge.R * 2}px;height:${sc.badge.R * 2}px;font-size:${Math.round(sc.badge.R * .75)}px">${ovIcon(sc.badge.icon, Math.round(sc.badge.R * .95))}</div>`;
-  if (sc.done) h += `<div class="el done ${fresh ? "pop" : ""}" style="left:${sc.done.cx}px;top:${sc.done.cy}px">✓</div>`;
-  if (sc.ring) {
-    const R = sc.ring.R, C = 2 * Math.PI * R, p = Math.max(0, Math.min(100, sc.ring.pct));
-    h += `<div class="el ring" style="left:${sc.ring.cx}px;top:${sc.ring.cy}px"><svg width="${R * 2 + 24}" height="${R * 2 + 24}" viewBox="${-R - 12} ${-R - 12} ${R * 2 + 24} ${R * 2 + 24}">
-      <circle r="${R}" fill="rgba(0,0,0,.35)" stroke="rgba(255,255,255,.12)" stroke-width="6"/>
-      <circle r="${R}" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(C * p / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90)" style="filter:drop-shadow(0 0 6px #fff)"/>
-      <text y="6" text-anchor="middle" fill="#f5f5f2" style="font:italic 400 42px var(--serif)">${Math.round(p)}%</text>
-      <text y="28" text-anchor="middle" fill="#9b9b98" style="font:500 10px var(--mono)">${esc(sc.ring.eta || "")}</text></svg></div>`;
+  let root = $("#app > .ovc");
+  const fresh = key !== OV_KEY || !root; OV_KEY = key;
+  if (fresh) { $("#app").innerHTML = `<div class="ovc" data-screen="${esc(sc.screen)}"></div>`; root = $("#app > .ovc"); OV_NODES.clear(); }
+  const seen = new Set();
+  for (const [k, html, anim, upd] of ovParts(sc)) {
+    seen.add(k);
+    let n = OV_NODES.get(k), isNew = false;
+    if (!n || n.html !== html) {
+      const t = document.createElement("template"); t.innerHTML = html.trim();
+      const el = t.content.firstElementChild;
+      if (fresh && anim) el.classList.add(anim);
+      if (n) n.el.replaceWith(el); else root.append(el);
+      n = { html, el }; OV_NODES.set(k, n); isNew = true;
+    }
+    if (upd) upd(n.el, isNew);
   }
-  const chips = sc.chips.slice().sort((a, b) => a.x1 - b.x1);
-  for (let i = 0; i < chips.length; i++) {
-    const c = chips[i];
-    h += `<div class="el chip ${c.hot ? "hot" : ""}" ${c.hot ? `data-ovchip="${esc(c.tag)}"` : ""} style="left:${c.x1}px;top:${c.cy}px;width:${c.x2 - c.x1}px;height:${c.h + 4}px;font-size:${c.size + 3}px">${esc(c.t)}${ovIcon(c.ic, c.size + 5)}</div>`;
-    const nx = chips[i + 1];
-    if (nx && Math.abs(nx.cy - c.cy) < 2) h += `<div class="el arrow" style="left:${c.x2 + 9}px;top:${c.cy}px;width:${Math.max(4, nx.x1 - c.x2 - 18)}px"></div>`;
-  }
-  for (const t of sc.texts) {
-    const cls = t.anchor === "n" ? "n" : (t.anchor === "w" ? "w" : "");
-    const fs = t.serif ? Math.round(t.size * 1.45) : Math.round(t.size * 1.33);
-    h += `<div class="el tx ${cls} ${t.serif ? "serif" : ""}" style="left:${t.x}px;top:${t.y}px;${t.w ? `width:${t.w}px;` : ""}font-size:${fs}px;font-weight:${t.bold ? 700 : 500};color:${col(t.fill)}">${emo(esc(t.t))}</div>`;
-  }
-  if (sc.entry) h += `<div class="el entry" style="left:${sc.W / 2 - 20}px;top:${sc.entry.y}px"><input id="ovin" value="${esc(sc.entry.v)}" inputmode="decimal"></div>`;
-  for (const b of sc.buttons)
-    h += `<button class="btn ${b.kind === "primary" ? "primary" : ""} ${fresh ? "fadein" : ""}" data-ovb="${b.id}" style="left:${b.cx}px;top:${b.cy}px;width:${b.w - (b.kind === "primary" ? 8 : 0)}px">${esc(b.t)}${ovIcon(b.ic, 15)}</button>`;
-  if (sc.ac) h += `<div class="el ac" style="left:64px;right:64px;top:${sc.ac.y}px"><i style="width:${(sc.ac.f * 100).toFixed(1)}%"></i></div>`;
-  h += `</div>`;
-  const act_el = document.activeElement, typing = act_el && act_el.id === "ovin" && sc.entry;
-  if (typing) {                  // не перемальовуємо поле, поки в ньому друкують
-    const pos = act_el.selectionStart, tmp = document.createElement("div");
-    tmp.innerHTML = h;
-    tmp.querySelector("#ovin").replaceWith(act_el);
-    $("#app").replaceChildren(...tmp.childNodes);
-    act_el.focus(); try { act_el.setSelectionRange(pos, pos); } catch (e) {}
-  } else {
-    $("#app").innerHTML = h;
-    const inp = $("#ovin"); if (inp && fresh) { inp.focus(); inp.select(); }
-  }
+  for (const [k, n] of OV_NODES) if (!seen.has(k)) { n.el.remove(); OV_NODES.delete(k); }
 }
 document.addEventListener("click", e => {
   if (PAGE !== "overlay") return;
@@ -338,11 +372,14 @@ document.addEventListener("click", async e => {
     await setCfg(k, v); if (k === "encoder") render(); return;
   }
   if (el.dataset.lib) { e.stopPropagation(); const r = await act(el.dataset.lib, { path: el.dataset.p }); if (el.dataset.lib === "lib_edit") hideWin(); return r; }
-  if (el.dataset.paste) { const r = await act("lib_paste", { path: el.dataset.paste }); toast(T("lib_copied")); setTimeout(hideWin, r.pasted ? 120 : 900); return; }
+  if (el.dataset.paste) { const r = await act("lib_paste", { path: el.dataset.paste });
+    if (r.ok === false) { toast(T(r.busy ? "ov_clip_busy" : "stats_gone")); return; }
+    toast(T("lib_copied")); setTimeout(hideWin, r.pasted ? 120 : 900); return; }
   if (el.dataset.hist) {
     const sel = $(".li.on"); const msg = $("#hist_msg");
     if (!sel) { msg.textContent = T("stats_pick"); return; }
     const r = await act(el.dataset.hist, { i: +sel.dataset.i });
+    if (r.busy) { msg.textContent = T("ov_clip_busy"); return; }
     msg.textContent = r.ok === false ? T("stats_gone") : (el.dataset.hist === "hist_copy" ? T("stats_copied") : "");
     return;
   }
@@ -369,6 +406,8 @@ document.addEventListener("input", e => {
   if (el.type === "range") { el.style.setProperty("--p", (100 * (el.value - el.min) / (el.max - el.min)) + "%");
     if (el.dataset.range === "audio_kbps") $("#audio_val").textContent = +el.value ? el.value + " kbps" : T("audio_off"); }
 });
+document.addEventListener("dblclick", e => { const li = e.target.closest(".li"); if (li) $('[data-hist="hist_copy"]').click(); });
+addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches('[role="button"]')) { e.preventDefault(); e.target.click(); } });
 addEventListener("keydown", e => { if (e.key === "Escape" && PAGE !== "menu" && PAGE !== "overlay") hideWin(); });
 function hideWin() { if (PAGE === "overlay") return; act("hide_main"); }
 new MutationObserver(() => document.querySelectorAll("input[type=range]").forEach(el =>

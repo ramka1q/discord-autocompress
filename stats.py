@@ -11,6 +11,8 @@ import os
 import threading
 import time
 
+import dc_core
+
 PATH = os.path.join(os.path.expanduser("~"), ".discord_overlay_stats.json")
 HIST_MAX = 60
 # «ювілеї» зекономленого місця, МБ — на екрані «Готово» показуємо свято
@@ -36,8 +38,7 @@ def load() -> dict:
 
 def _save(d):
     try:
-        with open(PATH, "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False)
+        dc_core.write_json(PATH, d)
     except Exception:
         pass
 
